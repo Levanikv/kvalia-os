@@ -44,7 +44,7 @@ l'animation du référentiel (© Gym visual, ADR 0019). Le script part du catalo
 d'exercice, puis même nom, puis ses fusions à matériel égal), corrigé par deux listes relues à la main : `MANUEL`
 (ajouts) et `REFUS` (associations de GymMane écartées).
 
-Classiques du générateur (`CLASSIQUES` dans `sport.ts`) sans illustration, faute de dessin au même matériel :
+Classiques (`CLASSIQUES` dans `sport.ts`) sans illustration, faute de dessin au même matériel :
 Lever High Row, Dumbbell Incline Row, Smith Bent Over Row, Lever Front Pulldown, Lever Back Extension,
 Dumbbell Standing Calf Raise, Lever Seated Crunch, Cable Side Bend, Lever Shrug.
 

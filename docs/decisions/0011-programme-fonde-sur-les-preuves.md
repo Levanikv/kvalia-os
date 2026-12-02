@@ -1,6 +1,6 @@
 # 0011 — Programme fondé sur les preuves : matériel préféré, morphologie, douleurs
 
-**Date** : 22 nov. 2026 · **Statut** : acceptée · complète l'ADR 0007 (générateur déterministe)
+**Date** : 22 nov. 2026 · **Statut** : remplacée par [0022](0022-sport-nutrition-sans-generation.md) (plus de génération) · complète l'ADR 0007 (générateur déterministe)
 
 ## Contexte
 

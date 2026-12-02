@@ -1,6 +1,6 @@
 # 0007 — Programme sportif généré par règles déterministes dans core
 
-**Date** : 8 nov. 2026 · **Statut** : acceptée
+**Date** : 8 nov. 2026 · **Statut** : remplacée par [0022](0022-sport-nutrition-sans-generation.md) (plus de génération)
 
 ## Contexte
 

@@ -1,22 +1,24 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { chercherAliments, codeBarresDepuisScan, depuisOpenFoodFacts, normaliser } from "../src/aliments";
+import { chercherAliments, codeBarresDepuisScan, creerAliment, depuisOpenFoodFacts, normaliser } from "../src/aliments";
 import {
   ajouterAuJournal,
-  budgetRepas,
   cibleMacros,
-  classerSuggestions,
+  creerRecette,
+  creerRepasEnregistre,
   derniersRepas,
-  importerRecettesDeBase,
   journalDuJour,
+  listerFavoris,
   listerRecettes,
+  listerRepasEnregistres,
+  marquerFavori,
+  modifierRecette,
+  noterRepasEnregistre,
   parcoursRepas,
   repeterRepas,
   repasDuMoment,
-  suggererRepas,
   supprimerDuJournal,
 } from "../src/nutrition";
 import { ajusterElement, estimerRepasPhoto, nettoyerEstimation } from "../src/photo";
-import { RECETTES_BASE } from "../src/recettes-base";
 import { executer } from "../src/actions";
 import { USER, fausseDb } from "./fausse-db";
 
@@ -57,6 +59,8 @@ const base = (plus: Record<string, any[]> = {}) =>
     aliments: aliments(),
     journal_repas: [],
     recettes: [],
+    repas_enregistres: [],
+    aliments_favoris: [],
     seances: [],
     programmes: [],
     profils: [{ id: USER, reglages: { nutrition: { cible_kcal: 2400, proteines_g: 160, ajuster_avec_sport: true } } }],
@@ -137,8 +141,7 @@ describe("journal", () => {
 
   it("saisie libre et recette ; le journal regroupe par repas et calcule le reste", async () => {
     const db = base();
-    await importerRecettesDeBase(db, USER);
-    const poulet = db.tables.recettes.find((r: any) => r.ref === "base:poulet-riz-brocoli");
+    const poulet = await creerRecette(db, USER, { nom: "Poulet riz", repas: ["dejeuner"], kcal: 520, prot: 45, gluc: 60, lip: 9 });
     await ajouterAuJournal(db, USER, { repas: "dejeuner", recette_id: poulet.id, portions: 1.5 });
     await ajouterAuJournal(db, USER, { repas: "petit_dej", libelle: "Croissant", kcal: 230, prot: 5 });
     const j = await journalDuJour(db, USER, "2026-11-18");
@@ -162,109 +165,153 @@ describe("journal", () => {
   });
 });
 
-describe("recettes de départ", () => {
-  it("s'importent une seule fois, avec macros, repas et étiquettes cohérents", async () => {
+describe("ma base : aliments perso, recettes, repas enregistrés, favoris", () => {
+  it("un aliment perso se retrouve à la recherche et se note comme les autres", async () => {
     const db = base();
-    expect(await importerRecettesDeBase(db, USER)).toBe(RECETTES_BASE.length);
-    expect(await importerRecettesDeBase(db, USER)).toBe(0);
-    const liste = await listerRecettes(db, USER, { repas: "petit_dej" });
-    expect(liste.length).toBeGreaterThan(4);
-    // « Mes recettes » : une recette de départ n'est pas perso, et compte ses passages au journal.
-    expect(liste.every((r) => !r.perso && r.utilisations === 0)).toBe(true);
-    await ajouterAuJournal(db, USER, { jour: "2026-11-18", repas: "petit_dej", recette_id: liste[0].id });
-    await ajouterAuJournal(db, USER, { jour: "2026-11-19", repas: "petit_dej", recette_id: liste[0].id, portions: 2 });
-    const apres = await listerRecettes(db, USER, { repas: "petit_dej" });
-    expect(apres.find((r) => r.id === liste[0].id)?.utilisations).toBe(2);
-    expect(apres.filter((r) => r.utilisations > 0)).toHaveLength(1);
-    for (const r of RECETTES_BASE) {
-      // L'énergie annoncée colle aux macros (4 / 4 / 9 kcal par g), à 12 % près (fibres, arrondis).
-      const calcule = r.prot * 4 + r.gluc * 4 + r.lip * 9;
-      expect(Math.abs(calcule - r.kcal) / r.kcal, r.nom).toBeLessThan(0.12);
-      expect(r.repas.length, r.nom).toBeGreaterThan(0);
-      expect(r.ingredients.length, r.nom).toBeGreaterThan(0);
-    }
-  });
-});
-
-describe("suggestions", () => {
-  const recettes = RECETTES_BASE.map((r, i) => ({ id: `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`, perso: false, utilisations: 0, ...r }));
-  const sport = { objectif: null, seance_a_venir: false, seance_faite: false };
-
-  it("300 kcal pour un encas : des encas sous le budget, les plus protéinés d'abord quand il manque des protéines", () => {
-    const s = classerSuggestions(recettes, { repas: "encas", budget_kcal: 300, reste_proteines: 60, sport });
-    expect(s.length).toBeGreaterThan(0);
-    for (const x of s) {
-      expect(x.kcal).toBeLessThanOrEqual(330);
-      expect(x.repas.some((r) => r === "encas" || r === "collation")).toBe(true);
-    }
-    expect(s[0].prot).toBeGreaterThanOrEqual(20);
+    const a = await executer(
+      "creer_aliment",
+      { nom: "Skyr nature", marque: "Maison", kcal: 62, prot: 11, gluc: 4, lip: 0.2, portion_g: 150, portion_nom: "1 pot" },
+      { db, userId: USER },
+    );
+    expect(a.id).toMatch(/^perso:/);
+    expect(a).toMatchObject({ source: "perso", portion_g: 150, favori: false });
+    const r = await chercherAliments(db, "skyr maison", { distant: false });
+    expect(r.aliments.map((x) => x.id)).toEqual([a.id]);
+    // Sans quantité : la portion usuelle.
+    const l = await ajouterAuJournal(db, USER, { aliment_id: a.id });
+    expect(l).toMatchObject({ libelle: "Skyr nature · Maison", kcal: 93, prot: 16.5 });
+    await expect(creerAliment(db, USER, { nom: " ", kcal: 10 })).rejects.toThrow();
   });
 
-  it("le sport change le classement : glucides avant la séance, récupération après, léger en sèche", () => {
-    const avant = classerSuggestions(recettes, { repas: "encas", budget_kcal: 240, reste_proteines: 0, sport: { ...sport, seance_a_venir: true } });
-    expect(avant[0].tags).toContain("avant_seance");
-    expect(avant[0].raison).toMatch(/avant ta séance/);
-    const apres = classerSuggestions(recettes, { repas: "encas", budget_kcal: 240, reste_proteines: 0, sport: { ...sport, seance_faite: true } });
-    expect(apres[0].tags).toContain("apres_seance");
-    const seche = classerSuggestions(recettes, { repas: "diner", budget_kcal: 520, reste_proteines: 40, sport: { ...sport, objectif: "perte_de_gras" } });
-    expect(seche[0].tags).toContain("seche");
+  it("une recette avec ingrédients : macros par portion calculées depuis les aliments ; modifier les recalcule", async () => {
+    const db = base();
+    const r = await executer(
+      "creer_recette",
+      {
+        nom: "Riz banane",
+        repas: ["petit_dej"],
+        portions: 2,
+        ingredients: [
+          { aliment_id: "ciqual:9125", quantite_g: 300 },
+          { aliment_id: "ciqual:13005", quantite_g: 200 },
+        ],
+        etapes: ["Mélanger."],
+      },
+      { db, userId: USER },
+    );
+    // (117 × 3 + 90 × 2) / 2 = 265,5 kcal ; protéines (2,7 × 3 + 1,1 × 2) / 2 = 5,15
+    expect(r).toMatchObject({ nom: "Riz banane", portions: 2, kcal: 266, prot: 5, favori: false, etapes: ["Mélanger."] });
+    expect(r.ingredients).toEqual([
+      { aliment_id: "ciqual:9125", nom: "Riz basmati, cuit, non salé", g: 300 },
+      { aliment_id: "ciqual:13005", nom: "Banane, pulpe, crue", g: 200 },
+    ]);
+    const m = await modifierRecette(db, USER, { id: r.id, portions: 1, nom: "Riz banane XL" });
+    expect(m).toMatchObject({ nom: "Riz banane XL", portions: 1, kcal: 531 });
+    expect(m.ingredients).toHaveLength(2);
+    const l = await ajouterAuJournal(db, USER, { recette_id: r.id, portions: 0.5, repas: "petit_dej" });
+    expect(l.kcal).toBe(266);
+    await expect(creerRecette(db, USER, { nom: "Vide" })).rejects.toThrow(/ingrédients|kcal/);
+    await expect(creerRecette(db, USER, { nom: "Fantôme", ingredients: [{ aliment_id: "ciqual:0", quantite_g: 100 }] })).rejects.toThrow(/introuvable/);
   });
 
-  it("un dîner ne propose que des plats ; rien sous 80 kcal ; les portions s'ajustent au budget", () => {
-    const diner = classerSuggestions(recettes, { repas: "diner", budget_kcal: 600, reste_proteines: 50, sport });
-    expect(diner.every((x) => x.repas.includes("diner"))).toBe(true);
-    expect(classerSuggestions(recettes, { repas: "diner", budget_kcal: 60, reste_proteines: 50, sport })).toEqual([]);
-    const gros = classerSuggestions(recettes, { repas: "encas", budget_kcal: 450, reste_proteines: 0, sport, max: 10 });
-    expect(gros.some((x) => x.portions > 1)).toBe(true);
+  it("lister_recettes : seulement les siennes (plus de recettes de départ), favoris d'abord ; supprimer la retire sans toucher au journal", async () => {
+    const db = base({ recettes: [{ id: "r-base", user_id: USER, nom: "Ancienne recette de départ", ref: "base:porridge", kcal: 400, repas: ["petit_dej"] }] });
+    const a = await creerRecette(db, USER, { nom: "Omelette", repas: ["diner"], kcal: 320, prot: 24 });
+    const b = await creerRecette(db, USER, { nom: "Wrap poulet", kcal: 450, prot: 35 });
+    await marquerFavori(db, USER, { genre: "recette", id: b.id });
+    await ajouterAuJournal(db, USER, { recette_id: a.id });
+    const toutes = await executer("lister_recettes", {}, { db, userId: USER });
+    expect(toutes.map((r) => [r.nom, r.favori, r.utilisations])).toEqual([
+      ["Wrap poulet", true, 0],
+      ["Omelette", false, 1],
+    ]);
+    // Une recette sans repas précisé a sa place partout.
+    expect((await listerRecettes(db, USER, { repas: "petit_dej" })).map((r) => r.nom)).toEqual(["Wrap poulet"]);
+    expect((await listerRecettes(db, USER, { favoris: true })).map((r) => r.nom)).toEqual(["Wrap poulet"]);
+    expect(await executer("supprimer_recette", { id: a.id }, { db, userId: USER })).toEqual({ id: a.id, supprime: true });
+    expect((await listerRecettes(db, USER)).map((r) => r.nom)).toEqual(["Wrap poulet"]);
+    expect((await journalDuJour(db, USER)).consomme).toBe(320);
   });
 
-  it("le budget réserve les repas principaux à venir et se plafonne à la part du repas", () => {
-    // Matin, rien de saisi : on garde de quoi déjeuner et dîner.
-    expect(budgetRepas({ repas: "petit_dej", cible: 2400, reste: 2400, repas_saisis: [] })).toBe(840);
-    // Encas avec le dîner à venir : reste − dîner réservé, plafonné à 1,4 × 10 %.
-    expect(budgetRepas({ repas: "encas", cible: 2400, reste: 900, repas_saisis: ["petit_dej", "dejeuner"] })).toBe(300);
-    // Le soir, il reste 300 kcal : tout le reste.
-    expect(budgetRepas({ repas: "diner", cible: 2400, reste: 300, repas_saisis: ["petit_dej", "dejeuner"] })).toBe(300);
-    // Journée chargée : petit budget plutôt que rien ; cible atteinte : 0.
-    expect(budgetRepas({ repas: "encas", cible: 2400, reste: 500, repas_saisis: ["petit_dej"] })).toBe(150);
-    expect(budgetRepas({ repas: "diner", cible: 2400, reste: -50, repas_saisis: [] })).toBe(0);
+  it("un repas enregistré : des éléments aux macros figées, noté d'un geste au journal", async () => {
+    const db = base();
+    const omelette = await creerRecette(db, USER, { nom: "Omelette", kcal: 320, prot: 24 });
+    const r = await executer(
+      "creer_repas",
+      {
+        nom: "Petit-déj habituel",
+        repas: "petit_dej",
+        elements: [{ aliment_id: "ciqual:13005", quantite_g: 120 }, { recette_id: omelette.id }, { libelle: "Café au lait", kcal: 60, prot: 3 }],
+      },
+      { db, userId: USER },
+    );
+    expect(r).toMatchObject({ nom: "Petit-déj habituel", repas: "petit_dej", favori: false, kcal: 108 + 320 + 60 });
+    expect(r.elements.map((e) => e.libelle)).toEqual(["Banane, pulpe, crue", "Omelette", "Café au lait"]);
+    const note = await executer("noter_repas", { repas_id: r.id }, { db, userId: USER });
+    expect(note).toMatchObject({ jour: "2026-11-18", repas: "petit_dej", lignes: 3, kcal: 488 });
+    const j = await journalDuJour(db, USER);
+    expect(j.repas[0].lignes.map((l) => l.libelle)).toEqual(["Banane, pulpe, crue", "Omelette", "Café au lait"]);
+    expect(j.repas[0].lignes[0].quantite_g).toBe(120);
+    expect(j.consomme).toBe(488);
+    // Un autre repas, un autre jour.
+    expect(await noterRepasEnregistre(db, USER, { repas_id: r.id, repas: "diner", jour: "2026-11-19" })).toMatchObject({ jour: "2026-11-19", repas: "diner" });
+    const m = await executer("modifier_repas", { id: r.id, nom: "Petit-déj léger", elements: [{ libelle: "Café", kcal: 5 }] }, { db, userId: USER });
+    expect(m).toMatchObject({ nom: "Petit-déj léger", kcal: 5, repas: "petit_dej" });
+    expect(await executer("supprimer_repas", { id: r.id }, { db, userId: USER })).toEqual({ id: r.id, supprime: true });
+    expect(await listerRepasEnregistres(db, USER)).toEqual([]);
+    await expect(creerRepasEnregistre(db, USER, { nom: "Rien" })).rejects.toThrow(/éléments|depuis/);
   });
 
-  it("suggerer_repas (outil) : lit le reste du jour, la séance et le programme", async () => {
-    const db = base({
-      programmes: [{ id: "p1", user_id: USER, actif: true, rythme: { objectif: "hypertrophie" } }],
-      seances: [{ id: "s1", user_id: USER, jour: "2026-11-18", etat: "faite", type: "upper", titre: "Upper A", kcal: 400 }],
-    });
-    await ajouterAuJournal(db, USER, { repas: "petit_dej", libelle: "Petit-déjeuner", kcal: 600, prot: 30 });
-    await ajouterAuJournal(db, USER, { repas: "dejeuner", libelle: "Déjeuner", kcal: 800, prot: 50 });
-    const r = await executer("suggerer_repas", {}, { db, userId: USER });
-    expect(r.repas).toBe("encas");
-    expect(r.reste_kcal).toBe(2400 + 400 - 1400);
-    expect(r.sport).toEqual({ objectif: "hypertrophie", seance_a_venir: false, seance_faite: true });
-    expect(r.budget_kcal).toBe(392);
-    expect(r.suggestions[0].tags).toContain("apres_seance");
-    expect(r.message).toMatch(/Il te reste 1.400 kcal et 80 g de protéines/);
-    const force = await suggererRepas(db, USER, { repas: "diner", budget_kcal: 300 });
-    expect(force.budget_kcal).toBe(300);
-    expect(force.suggestions.every((x) => x.kcal <= 330)).toBe(true);
+  it("enregistrer un repas depuis le journal : ce qui a été noté ce jour-là à ce repas", async () => {
+    const db = base();
+    await ajouterAuJournal(db, USER, { repas: "dejeuner", aliment_id: "ciqual:9125", quantite_g: 200 });
+    await ajouterAuJournal(db, USER, { repas: "dejeuner", libelle: "Poulet grillé", kcal: 250, prot: 45 });
+    await ajouterAuJournal(db, USER, { repas: "diner", libelle: "Soupe", kcal: 150 });
+    const r = await creerRepasEnregistre(db, USER, { nom: "Poulet riz", depuis: { jour: "2026-11-18", repas: "dejeuner" } });
+    expect(r).toMatchObject({ repas: "dejeuner", kcal: 234 + 250 });
+    expect(r.elements.map((e) => [e.libelle, e.aliment_id, e.quantite_g])).toEqual([
+      ["Riz basmati, cuit, non salé", "ciqual:9125", 200],
+      ["Poulet grillé", null, null],
+    ]);
+    await expect(creerRepasEnregistre(db, USER, { nom: "Vide", depuis: { jour: "2026-11-17", repas: "dejeuner" } })).rejects.toThrow(/Rien de noté/);
+  });
+
+  it("favoris : aliments, recettes et repas ; les aliments favoris sortent en tête de recherche", async () => {
+    const db = base();
+    const ctx = { db, userId: USER };
+    const recette = await creerRecette(db, USER, { nom: "Omelette", kcal: 320 });
+    const repas = await creerRepasEnregistre(db, USER, { nom: "Encas", elements: [{ libelle: "Amandes", kcal: 180 }] });
+    expect(await executer("marquer_favori", { genre: "aliment", id: "ciqual:9119" }, ctx)).toEqual({ genre: "aliment", id: "ciqual:9119", favori: true });
+    await executer("marquer_favori", { genre: "aliment", id: "ciqual:9119" }, ctx); // deux fois : toujours un seul favori
+    await executer("marquer_favori", { genre: "recette", id: recette.id }, ctx);
+    await executer("marquer_favori", { genre: "repas", id: repas.id }, ctx);
+    const f = await executer("lister_favoris", {}, ctx);
+    expect(f.aliments.map((a) => [a.id, a.favori])).toEqual([["ciqual:9119", true]]);
+    expect(f.recettes.map((r) => r.nom)).toEqual(["Omelette"]);
+    expect(f.repas.map((r) => r.nom)).toEqual(["Encas"]);
+    // Sans favori, le riz cuit sort d'abord ; avec, le favori passe devant.
+    const r = await executer("chercher_aliment", { requete: "riz basmati", distant: false }, ctx);
+    expect(r.aliments.map((a) => [a.id, a.favori])).toEqual([
+      ["ciqual:9119", true],
+      ["ciqual:9125", false],
+    ]);
+    await executer("marquer_favori", { genre: "aliment", id: "ciqual:9119", favori: false }, ctx);
+    await marquerFavori(db, USER, { genre: "repas", id: repas.id, favori: false });
+    expect(await listerFavoris(db, USER)).toMatchObject({ aliments: [], repas: [] });
+    await expect(marquerFavori(db, USER, { genre: "aliment", id: "ciqual:0" })).rejects.toThrow(/introuvable/);
+    await expect(marquerFavori(db, USER, { genre: "recette", id: "11111111-1111-4111-8111-111111111111" })).rejects.toThrow(/introuvable/);
   });
 });
 
 describe("parcours du jour", () => {
   const journal = (saisis: Record<string, number>) => ({
-    cible: 2400,
-    reste: 2400 - Object.values(saisis).reduce((a, b) => a + b, 0),
     repas: (["petit_dej", "collation", "dejeuner", "encas", "diner"] as const).map((r) => ({ repas: r, kcal: saisis[r] ?? 0, lignes: saisis[r] ? [{}] : [] })),
   });
 
-  it("états : noté, passé sans rien, maintenant, à venir — et calories conseillées tant que rien n'est noté", () => {
+  it("états : noté, passé sans rien, maintenant, à venir", () => {
     const p = parcoursRepas(journal({ petit_dej: 500 }), "dejeuner");
     expect(p.focus).toBe("dejeuner");
     expect(p.repas.map((r) => r.etat)).toEqual(["note", "passe", "maintenant", "a_venir", "a_venir"]);
-    // Déjeuner : reste 1 900 − dîner réservé (600) = 1 300, plafonné à 1,4 × 32 % de 2 400.
-    expect(p.repas[2].conseille_kcal).toBe(1075);
-    expect(p.repas[0].conseille_kcal).toBe(0);
-    expect(p.repas[4].conseille_kcal).toBeGreaterThan(0);
   });
 
   it("un autre jour qu'aujourd'hui : rien n'est « maintenant », les repas vides sont passés", () => {

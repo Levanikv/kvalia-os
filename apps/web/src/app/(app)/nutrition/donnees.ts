@@ -13,11 +13,15 @@ export async function alimentsRecents(db: Db, max = 8): Promise<AlimentSortie[]>
     .limit(40);
   const ids = [...new Set((lignes ?? []).map((r) => r.aliment_id as string))].slice(0, max);
   if (!ids.length) return [];
-  const { data } = await db.from("aliments").select("id, nom, marque, source, kcal, prot, gluc, lip, fibres, portion_g, portion_nom, nutriscore").in("id", ids);
+  const [{ data }, { data: favoris }] = await Promise.all([
+    db.from("aliments").select("id, nom, marque, source, kcal, prot, gluc, lip, fibres, portion_g, portion_nom, nutriscore").in("id", ids),
+    db.from("aliments_favoris").select("aliment_id").in("aliment_id", ids),
+  ]);
+  const etoiles = new Set((favoris ?? []).map((f) => f.aliment_id));
   return ids
     .map((id) => (data ?? []).find((a) => a.id === id))
     .filter((a): a is NonNullable<typeof a> => !!a)
-    .map((a) => ({ ...a, kcal: Number(a.kcal), prot: Number(a.prot), gluc: Number(a.gluc), lip: Number(a.lip) })) as AlimentSortie[];
+    .map((a) => ({ ...a, kcal: Number(a.kcal), prot: Number(a.prot), gluc: Number(a.gluc), lip: Number(a.lip), favori: etoiles.has(a.id) })) as AlimentSortie[];
 }
 
 /** Illustration d'un repas (tuiles, recettes) : un pictogramme que l'iPhone dessine en couleur. */

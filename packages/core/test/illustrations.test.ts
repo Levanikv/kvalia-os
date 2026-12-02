@@ -48,7 +48,7 @@ describe("illustrations d'exercices", () => {
     expect(illustrationPour("constructor")).toBeNull();
   });
 
-  it("couvre l'essentiel des exercices classiques du générateur", () => {
+  it("couvre l'essentiel des exercices classiques", () => {
     const classiques = [...new Set(Object.values(CLASSIQUES).flat())];
     const couverts = classiques.filter((nom) => illustrationPour(nom));
     // Les classiques sans dessin au même matériel dans la source sont listés dans docs/credits-illustrations.md.

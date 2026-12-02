@@ -5,7 +5,7 @@ import { ModuleFrame } from "@/components/ModuleFrame";
 import { session } from "@/lib/session";
 import { FormulaireSport } from "./FormulaireSport";
 
-/** Admin du programme : tout ce que le générateur lit est modifiable ici, puis « Générer ». */
+/** Réglages Sport : façon de s'entraîner, durée, profil, matériel, poids. Le programme se crée dans Sport › Programme. */
 export default async function Page() {
   const { supabase, user } = await session();
   const params = await parametresSport(supabase, user.id);
@@ -20,8 +20,8 @@ export default async function Page() {
   return (
     <ModuleFrame
       module="reglages"
-      titre="Programme sportif"
-      sousTitre="Ce que l’agent utilise pour générer tes séances"
+      titre="Sport"
+      sousTitre="Ta façon de t’entraîner, ton profil, ton matériel"
       gauche={
         <Link href="/reglages" className="tap flex w-10 items-center justify-center rounded-full" aria-label="Retour">
           <Icon name="arrow_back" size={24} />
@@ -29,12 +29,12 @@ export default async function Page() {
       }
     >
       <Link
-        href="/sport/programme/nouveau"
+        href={prog ? "/sport/programme/modifier" : "/sport/programme/nouveau"}
         className="tap mt-2 flex items-center justify-between rounded-lg bg-surface-brand-subtle px-4 text-sm font-medium"
         data-module="sport"
       >
         <span className="flex items-center gap-2">
-          <Icon name="bolt" size={20} filled className="text-fg-brand" /> Créer un programme pas à pas
+          <Icon name="bolt" size={20} filled className="text-fg-brand" /> {prog ? "Modifier mon programme" : "Créer mon programme"}
         </span>
         <Icon name="chevron_right" size={18} className="text-fg-tertiary" />
       </Link>

@@ -6,7 +6,7 @@ Un seul utilisateur en v0/v1. Tout est en **français** (code, commits, docs, UI
 ## Les 6 règles (non négociables)
 
 1. **Agent-first.** Toute action de l'UI est d'abord un outil MCP : schéma zod dans `packages/core/src/tools.ts`, implémentation dans `packages/core/src/actions.ts` (via `executer()`). L'app appelle `executer()` dans ses server actions ; l'agent expose le même contrat. **Jamais de règle métier dans `apps/`.**
-2. **Un noyau.** Les règles (génération de programme, kcal, remplacement, dates…) vivent dans `packages/core/src/*.ts`, testées avec le faux client (`packages/core/test/fausse-db.ts`). Si tu touches une règle, tu touches son test.
+2. **Un noyau.** Les règles (programme et séances, kcal, remplacement, journal, dates…) vivent dans `packages/core/src/*.ts`, testées avec le faux client (`packages/core/test/fausse-db.ts`). Si tu touches une règle, tu touches son test.
 3. **RLS partout.** Chaque table a `user_id` + politiques owner. Côté web on utilise le client SSR (clé publique, cookies) ; la clé service role n'existe que dans `apps/agent` et les scripts. Aucun secret commité.
 4. **Dates calendaires côté utilisateur.** Le serveur tourne en UTC ; « aujourd'hui » = `aujourdhuiIso()` (Europe/Paris). Jamais `new Date().toISOString().slice(0,10)` pour un jour utilisateur.
 5. **Source de vérité du routing** : `docs/sitemap.md`. Un module = un préfixe d'URL = un accent (`data-module`). Nouvelle route → sitemap mis à jour dans le même commit.
@@ -45,7 +45,6 @@ docs/           sitemap, architecture, conventions, runbook, glossaire, décisio
 | Smoke MCP local                 | `pnpm --filter @kvalia/agent smoke`                               |
 | Régénérer la doc des outils     | `pnpm doc:outils`                                                 |
 | Types Supabase                  | `pnpm db:types` (ou MCP Supabase `generate_typescript_types`)     |
-| Essai du générateur sans réseau | `pnpm --filter @kvalia/core exec tsx scripts/essai-generateur.ts` |
 | Vérifier le .env                | `pnpm env:verifier`                                               |
 
 ## Ce que tu ne fais pas
@@ -59,7 +58,7 @@ docs/           sitemap, architecture, conventions, runbook, glossaire, décisio
 
 ## Contexte produit (résumé)
 
-Modules : Home (vue Jour) · Quotidien (courses, tâches, habitudes) · Sport & Nutrition (programme généré, séance à la carte ou ses propres séances selon la façon de s'entraîner — ADR 0021 ; séances à cocher, kcal → cible du jour) · Finances (perso) · Entreprise (SASU) · Documents · Objectifs · Réglages · Capture (parler à l'agent).
+Modules : Home (vue Jour) · Quotidien (courses, tâches, habitudes) · Sport & Nutrition (rien n'est généré — ADR 0022 : on crée ses séances et son programme, une semaine type répétée N semaines ; séances à cocher, kcal → cible du jour ; journal des repas et base perso d'aliments, recettes, repas enregistrés, avec favoris) · Finances (perso) · Entreprise (SASU) · Documents · Objectifs · Réglages · Capture (parler à l'agent).
 Pilotage : hub Notion « KVALIA OS — Projet » (roadmap, tâches Build, pages UX par module). FigJam : flux UX. Infra : Supabase `gspidvxtnmtgifnlgcsu` (eu-west-3), Railway projet `kvalia-os` (services `web`, `agent`, région EU), repo `Levanikv/kvalia-os`.
 
 Détails : `docs/architecture.md` · `docs/conventions.md` · `docs/runbook.md` · `docs/glossaire.md` · `docs/decisions/` · `docs/recettes/` · `docs/outils-agent.md`.

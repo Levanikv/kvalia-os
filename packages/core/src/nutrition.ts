@@ -1,13 +1,12 @@
 /**
  * Nutrition : la cible calorique du jour = base (réglages) + dépense sport du jour (kcal des séances, figées à
- * « Terminer ») ; le journal des repas (aliments de la base, recettes, saisie libre) ; les recettes de départ ; et
- * les suggestions : selon ce qu'il reste à manger, le repas du moment et le programme sportif.
- * Aliments : aliments.ts. Recettes de départ : recettes-base.ts (généré).
+ * « Terminer ») ; le journal des repas ; et la base perso de l'utilisateur — ses recettes, ses repas enregistrés,
+ * ses favoris. Rien n'est généré ni conseillé : on note ce qu'on a mangé, on garde ce qu'on mange souvent.
+ * Aliments (CIQUAL, Open Food Facts, perso) : aliments.ts.
  */
 import { z } from "zod";
-import { aliment } from "./aliments";
+import { aliment, listerAlimentsFavoris, marquerAlimentFavori } from "./aliments";
 import { aujourdhuiIso, decalerJour, FUSEAU } from "./dates";
-import { RECETTES_BASE } from "./recettes-base";
 import type { KvaliaClient } from "./supabase";
 
 /** Les repas de la journée, dans l'ordre. Collation = dans la matinée ; encas = l'après-midi, autour de la séance. */
@@ -28,8 +27,6 @@ export const ICONES_REPAS: Record<Repas, string> = {
   encas: "cookie",
   diner: "dinner_dining",
 };
-/** Part de la cible du jour pour chaque repas (repère pour les suggestions, pas une contrainte). */
-export const PART_REPAS: Record<Repas, number> = { petit_dej: 0.25, collation: 0.08, dejeuner: 0.32, encas: 0.1, diner: 0.25 };
 
 /** Le repas du moment, à l'heure de l'utilisateur (Europe/Paris). */
 export function repasDuMoment(maintenant = new Date()): Repas {
@@ -102,9 +99,8 @@ export async function bilanJour(db: KvaliaClient, userId: string, jour: string) 
 
 // ---------- Journal des repas ----------
 
-export const EntreeJournal = z.object({
-  jour: z.string().date().optional().describe("Jour concerné (aujourd'hui par défaut)"),
-  repas: Repas.optional().describe("petit_dej, collation (matin), dejeuner, encas (après-midi), diner ; par défaut le repas du moment"),
+/** Un élément mangé : un aliment de la base, une recette, ou une saisie libre. Sert au journal et aux repas enregistrés. */
+export const ElementRepas = z.object({
   aliment_id: z.string().optional().describe("Identifiant d'un aliment trouvé par chercher_aliment (avec quantite_g)"),
   quantite_g: z.number().positive().max(5000).optional().describe("Quantité en grammes (ou ml) pour un aliment"),
   recette_id: z.string().uuid().optional().describe("Identifiant d'une recette (avec portions)"),
@@ -115,36 +111,41 @@ export const EntreeJournal = z.object({
   gluc: z.number().min(0).max(1000).optional(),
   lip: z.number().min(0).max(500).optional(),
 });
+export type ElementRepas = z.input<typeof ElementRepas>;
+
+export const EntreeJournal = ElementRepas.extend({
+  jour: z.string().date().optional().describe("Jour concerné (aujourd'hui par défaut)"),
+  repas: Repas.optional().describe("petit_dej, collation (matin), dejeuner, encas (après-midi), diner ; par défaut le repas du moment"),
+});
 export type EntreeJournal = z.input<typeof EntreeJournal>;
 
 const arrondi1 = (x: number) => Math.round(x * 10) / 10;
 
+/** Un élément résolu : libellé et macros figés au moment de la saisie. */
+export type LigneRepas = {
+  libelle: string;
+  kcal: number;
+  prot: number;
+  gluc: number;
+  lip: number;
+  fibres: number | null;
+  aliment_id: string | null;
+  quantite_g: number | null;
+  recette_id: string | null;
+  portions: number;
+};
+
 /**
- * Ajoute une ligne au journal : un aliment de la base (macros = valeurs pour 100 g × quantité), une recette
- * (macros par portion × portions) ou une saisie libre. Les macros sont figées dans la ligne au moment de la saisie.
+ * Résout un élément : un aliment de la base (macros = valeurs pour 100 g × quantité), une recette (macros par
+ * portion × portions) ou une saisie libre.
  */
-export async function ajouterAuJournal(db: KvaliaClient, userId: string, entree: EntreeJournal, source: "manuel" | "phrase" | "plan" = "manuel") {
-  const e = EntreeJournal.parse(entree);
-  const jour = e.jour ?? aujourdhuiIso();
-  const repas = e.repas ?? repasDuMoment();
-  let ligne: {
-    libelle: string;
-    kcal: number;
-    prot: number;
-    gluc: number;
-    lip: number;
-    fibres: number | null;
-    aliment_id?: string;
-    quantite_g?: number;
-    recette_id?: string;
-    portions: number;
-  };
+async function resoudreElement(db: KvaliaClient, userId: string, e: z.infer<typeof ElementRepas>): Promise<LigneRepas> {
   if (e.aliment_id) {
     const a = await aliment(db, e.aliment_id);
     if (!a) throw new Error("Aliment introuvable : relance la recherche.");
     const g = e.quantite_g ?? a.portion_g ?? 100;
     const f = g / 100;
-    ligne = {
+    return {
       libelle: a.marque ? `${a.nom} · ${a.marque}` : a.nom,
       kcal: Math.round(a.kcal * f),
       prot: arrondi1(a.prot * f),
@@ -153,27 +154,49 @@ export async function ajouterAuJournal(db: KvaliaClient, userId: string, entree:
       fibres: a.fibres == null ? null : arrondi1(a.fibres * f),
       aliment_id: a.id,
       quantite_g: g,
+      recette_id: null,
       portions: 1,
     };
-  } else if (e.recette_id) {
+  }
+  if (e.recette_id) {
     const { data: r, error } = await db.from("recettes").select("id, nom, kcal, prot, gluc, lip, fibres").eq("id", e.recette_id).eq("user_id", userId).single();
     if (error) throw error;
     const p = e.portions ?? 1;
-    ligne = {
+    return {
       libelle: r.nom,
       kcal: Math.round(Number(r.kcal ?? 0) * p),
       prot: arrondi1(Number(r.prot ?? 0) * p),
       gluc: arrondi1(Number(r.gluc ?? 0) * p),
       lip: arrondi1(Number(r.lip ?? 0) * p),
       fibres: r.fibres == null ? null : arrondi1(Number(r.fibres) * p),
+      aliment_id: null,
+      quantite_g: null,
       recette_id: r.id,
       portions: p,
     };
-  } else if (e.libelle && e.kcal !== undefined) {
-    ligne = { libelle: e.libelle, kcal: Math.round(e.kcal), prot: e.prot ?? 0, gluc: e.gluc ?? 0, lip: e.lip ?? 0, fibres: null, portions: 1 };
-  } else {
-    throw new Error("Donner un aliment (aliment_id + quantite_g), une recette (recette_id) ou une saisie libre (libelle + kcal).");
   }
+  if (e.libelle && e.kcal !== undefined)
+    return {
+      libelle: e.libelle,
+      kcal: Math.round(e.kcal),
+      prot: e.prot ?? 0,
+      gluc: e.gluc ?? 0,
+      lip: e.lip ?? 0,
+      fibres: null,
+      aliment_id: null,
+      quantite_g: null,
+      recette_id: null,
+      portions: 1,
+    };
+  throw new Error("Donner un aliment (aliment_id + quantite_g), une recette (recette_id) ou une saisie libre (libelle + kcal).");
+}
+
+/** Ajoute une ligne au journal (aliment, recette ou saisie libre). Les macros sont figées dans la ligne au moment de la saisie. */
+export async function ajouterAuJournal(db: KvaliaClient, userId: string, entree: EntreeJournal, source: "manuel" | "phrase" | "plan" = "manuel") {
+  const e = EntreeJournal.parse(entree);
+  const jour = e.jour ?? aujourdhuiIso();
+  const repas = e.repas ?? repasDuMoment();
+  const ligne = await resoudreElement(db, userId, e);
   const { data, error } = await db
     .from("journal_repas")
     .insert({ user_id: userId, jour, repas, source, ...ligne })
@@ -243,23 +266,20 @@ export async function journalDuJour(db: KvaliaClient, userId: string, jour = auj
 export type EtatRepas = "note" | "passe" | "maintenant" | "a_venir";
 
 /**
- * Pour chaque repas du jour : son état et, tant qu'il n'est pas noté, les calories conseillées (`budgetRepas`).
- * `moment` = repas du moment si le jour est aujourd'hui ; `null` pour un autre jour (rien n'est « maintenant »).
- * `focus` = le repas à mettre en avant : celui du moment, sinon rien.
+ * Pour chaque repas du jour, son état. `moment` = repas du moment si le jour est aujourd'hui ; `null` pour un autre
+ * jour (rien n'est « maintenant »). `focus` = le repas à mettre en avant : celui du moment, sinon rien.
  */
 export function parcoursRepas(
-  j: { cible: number; reste: number; repas: Array<{ repas: Repas; kcal: number; lignes: unknown[] }> },
+  j: { repas: Array<{ repas: Repas; lignes: unknown[] }> },
   moment: Repas | null,
-): { focus: Repas | null; repas: Array<{ repas: Repas; etat: EtatRepas; conseille_kcal: number }> } {
-  const saisis = j.repas.filter((r) => r.lignes.length).map((r) => r.repas);
+): { focus: Repas | null; repas: Array<{ repas: Repas; etat: EtatRepas }> } {
   const iMoment = moment ? REPAS.indexOf(moment) : -1;
   return {
     focus: moment,
     repas: j.repas.map((r) => {
       const i = REPAS.indexOf(r.repas);
       const etat: EtatRepas = r.repas === moment ? "maintenant" : r.lignes.length ? "note" : moment && i > iMoment ? "a_venir" : "passe";
-      const conseille = etat === "note" || etat === "passe" ? 0 : budgetRepas({ repas: r.repas, cible: j.cible, reste: j.reste, repas_saisis: saisis });
-      return { repas: r.repas, etat, conseille_kcal: conseille };
+      return { repas: r.repas, etat };
     }),
   };
 }
@@ -325,7 +345,31 @@ export async function repeterRepas(db: KvaliaClient, userId: string, entree: z.i
   return { jour, repas: e.repas, depuis, lignes: lignes.length, kcal: lignes.reduce((a, l) => a + Math.round(Number(l.kcal ?? 0)), 0) };
 }
 
-// ---------- Recettes ----------
+// ---------- Mes recettes ----------
+
+export const IngredientRecette = z.object({
+  aliment_id: z.string().describe("Identifiant d'un aliment (chercher_aliment, creer_aliment)"),
+  quantite_g: z.number().positive().max(5000).describe("Quantité en grammes pour toute la recette"),
+});
+
+export const RecetteEntree = z.object({
+  nom: z.string().trim().min(1).max(120),
+  repas: z.array(Repas).max(5).default([]).describe("Repas où elle a sa place (vide = tous)"),
+  portions: z.number().int().min(1).max(20).default(1).describe("Nombre de portions que donne la recette"),
+  temps_min: z.number().int().min(0).max(600).nullable().optional(),
+  ingredients: z.array(IngredientRecette).max(40).default([]).describe("Les aliments de la recette : les macros par portion en sont calculées"),
+  kcal: z.number().min(0).max(5000).optional().describe("Par portion — seulement sans ingrédients (recette saisie à la main)"),
+  prot: z.number().min(0).max(500).optional(),
+  gluc: z.number().min(0).max(1000).optional(),
+  lip: z.number().min(0).max(500).optional(),
+  fibres: z.number().min(0).max(200).nullable().optional(),
+  etapes: z.array(z.string().trim().min(1).max(500)).max(30).default([]),
+  tags: z.array(z.string().trim().min(1).max(30)).max(10).default([]).describe("Étiquettes libres"),
+  favori: z.boolean().optional(),
+});
+export type RecetteEntree = z.input<typeof RecetteEntree>;
+export const ModificationRecette = RecetteEntree.partial().extend({ id: z.string().uuid() });
+export type ModificationRecette = z.input<typeof ModificationRecette>;
 
 export type RecetteSortie = {
   id: string;
@@ -333,53 +377,62 @@ export type RecetteSortie = {
   repas: string[];
   tags: string[];
   temps_min: number | null;
+  /** Nombre de portions que donne la recette ; les macros sont par portion. */
+  portions: number;
   kcal: number;
   prot: number;
   gluc: number;
   lip: number;
   fibres: number | null;
-  /** Recette créée par l'utilisateur ou l'agent (pas une recette de départ). */
-  perso: boolean;
-  /** Nombre de fois où elle a été notée au journal : une recette déjà mangée fait partie de « Mes recettes ». */
+  favori: boolean;
+  ingredients: Array<{ aliment_id: string | null; nom: string; g: number }>;
+  etapes: string[];
+  /** Nombre de fois où elle a été notée au journal. */
   utilisations: number;
 };
-const COLONNES_RECETTE = "id, nom, repas, tags, temps_min, kcal, prot, gluc, lip, fibres, ref";
+const COLONNES_RECETTE = "id, nom, repas, tags, temps_min, portions, kcal, prot, gluc, lip, fibres, favori, ingredients_detail, etapes, ref";
 
-/** Importe les recettes de départ qui manquent (une fois par utilisateur, repérées par `ref`). Rend le nombre ajouté. */
-export async function importerRecettesDeBase(db: KvaliaClient, userId: string): Promise<number> {
-  const { data: deja, error } = await db.from("recettes").select("ref").eq("user_id", userId).not("ref", "is", null);
-  if (error) throw error;
-  const connus = new Set((deja ?? []).map((r) => r.ref));
-  const manquantes = RECETTES_BASE.filter((r) => !connus.has(r.ref));
-  if (!manquantes.length) return 0;
-  const { error: errIns } = await db.from("recettes").insert(
-    manquantes.map((r) => ({
-      user_id: userId,
-      ref: r.ref,
-      nom: r.nom,
-      // `type` (ancien champ, un seul repas) : le premier repas ; « collation » y devient « encas ».
-      type: (r.repas[0] === "collation" ? "encas" : r.repas[0]) as "petit_dej" | "dejeuner" | "diner" | "encas",
-      portions: 1,
-      repas: r.repas,
-      tags: r.tags,
-      temps_min: r.temps_min,
-      kcal: r.kcal,
-      prot: r.prot,
-      gluc: r.gluc,
-      lip: r.lip,
-      fibres: r.fibres,
-      ingredients_detail: r.ingredients,
-      etapes: r.etapes,
-      instructions: r.etapes.join("\n"),
-    })),
-  );
-  if (errIns) throw errIns;
-  return manquantes.length;
+type LigneRecette = {
+  id: string;
+  nom: string;
+  repas: string[] | null;
+  tags: string[] | null;
+  temps_min: number | null;
+  portions: number | null;
+  kcal: number | null;
+  prot: number | null;
+  gluc: number | null;
+  lip: number | null;
+  fibres: number | null;
+  favori: boolean | null;
+  ingredients_detail: unknown;
+  etapes: string[] | null;
+};
+function versRecette(r: LigneRecette, utilisations = 0): RecetteSortie {
+  return {
+    id: r.id,
+    nom: r.nom,
+    repas: r.repas ?? [],
+    tags: r.tags ?? [],
+    temps_min: r.temps_min,
+    portions: Number(r.portions ?? 1),
+    kcal: Math.round(Number(r.kcal ?? 0)),
+    prot: Math.round(Number(r.prot ?? 0)),
+    gluc: Math.round(Number(r.gluc ?? 0)),
+    lip: Math.round(Number(r.lip ?? 0)),
+    fibres: r.fibres == null ? null : Math.round(Number(r.fibres)),
+    favori: r.favori === true,
+    ingredients: (Array.isArray(r.ingredients_detail) ? r.ingredients_detail : []) as RecetteSortie["ingredients"],
+    etapes: r.etapes ?? [],
+    utilisations,
+  };
 }
 
-/** Les recettes de l'utilisateur qui ont des macros (les recettes de départ sont importées au premier appel). */
-export async function listerRecettes(db: KvaliaClient, userId: string, filtre: { repas?: Repas } = {}): Promise<RecetteSortie[]> {
-  await importerRecettesDeBase(db, userId);
+/**
+ * Les recettes de l'utilisateur (celles qu'il a créées, lui ou l'agent), favoris d'abord puis par nom.
+ * Les anciennes recettes de départ (`ref`) ne sont plus proposées.
+ */
+export async function listerRecettes(db: KvaliaClient, userId: string, filtre: { repas?: Repas; favoris?: boolean } = {}): Promise<RecetteSortie[]> {
   const [{ data, error }, { data: notees, error: errNotees }] = await Promise.all([
     db.from("recettes").select(COLONNES_RECETTE).eq("user_id", userId).eq("actif", true).not("kcal", "is", null).order("nom"),
     db.from("journal_repas").select("recette_id").eq("user_id", userId).not("recette_id", "is", null).limit(2000),
@@ -389,161 +442,306 @@ export async function listerRecettes(db: KvaliaClient, userId: string, filtre: {
   const utilisations = new Map<string, number>();
   for (const l of notees ?? []) if (l.recette_id) utilisations.set(l.recette_id, (utilisations.get(l.recette_id) ?? 0) + 1);
   return (data ?? [])
-    .filter((r) => !filtre.repas || (r.repas ?? []).includes(filtre.repas))
-    .map((r) => ({
-      id: r.id,
-      nom: r.nom,
-      repas: r.repas ?? [],
-      tags: r.tags ?? [],
-      temps_min: r.temps_min,
-      kcal: Math.round(Number(r.kcal ?? 0)),
-      prot: Math.round(Number(r.prot ?? 0)),
-      gluc: Math.round(Number(r.gluc ?? 0)),
-      lip: Math.round(Number(r.lip ?? 0)),
-      fibres: r.fibres == null ? null : Math.round(Number(r.fibres)),
-      perso: r.ref == null,
-      utilisations: utilisations.get(r.id) ?? 0,
-    }));
+    .filter((r) => r.ref == null)
+    .filter((r) => !filtre.repas || !(r.repas ?? []).length || (r.repas ?? []).includes(filtre.repas))
+    .filter((r) => !filtre.favoris || r.favori === true)
+    .map((r) => versRecette(r, utilisations.get(r.id) ?? 0))
+    .sort((a, b) => Number(b.favori) - Number(a.favori) || a.nom.localeCompare(b.nom, "fr"));
 }
 
-// ---------- Suggestions ----------
+/** Macros par portion et détail des ingrédients, depuis la base d'aliments. */
+async function composerRecette(db: KvaliaClient, ingredients: Array<z.infer<typeof IngredientRecette>>, portions: number) {
+  const detail: RecetteSortie["ingredients"] = [];
+  const total = { kcal: 0, prot: 0, gluc: 0, lip: 0, fibres: 0 };
+  for (const i of ingredients) {
+    const a = await aliment(db, i.aliment_id);
+    if (!a) throw new Error(`Aliment introuvable (${i.aliment_id}) : relance la recherche.`);
+    const f = i.quantite_g / 100;
+    total.kcal += a.kcal * f;
+    total.prot += a.prot * f;
+    total.gluc += a.gluc * f;
+    total.lip += a.lip * f;
+    total.fibres += (a.fibres ?? 0) * f;
+    detail.push({ aliment_id: a.id, nom: a.marque ? `${a.nom} · ${a.marque}` : a.nom, g: i.quantite_g });
+  }
+  return {
+    ingredients_detail: detail,
+    kcal: Math.round(total.kcal / portions),
+    prot: arrondi1(total.prot / portions),
+    gluc: arrondi1(total.gluc / portions),
+    lip: arrondi1(total.lip / portions),
+    fibres: arrondi1(total.fibres / portions),
+  };
+}
 
-export type ContexteSport = {
-  /** Objectif du programme actif (hypertrophie, force, perte_de_gras, endurance) ou `null`. */
-  objectif: string | null;
-  /** Une séance est prévue aujourd'hui et n'est pas encore faite. */
-  seance_a_venir: boolean;
-  /** Une séance a été faite aujourd'hui. */
-  seance_faite: boolean;
+const typeRecette = (repas: Repas[]) => {
+  // `type` (ancien champ, un seul repas) : le premier repas ; « collation » y devient « encas ».
+  const premier = repas[0] ?? "dejeuner";
+  return premier === "collation" ? "encas" : premier;
 };
 
-export type Suggestion = RecetteSortie & { portions: number; raison: string };
-
-const PORTIONS = [1, 0.5, 1.5, 2];
-const nf = (n: number) => n.toLocaleString("fr-FR");
-
 /**
- * Classe les recettes pour un repas et un budget de calories : au plus près du budget sans le dépasser, en comblant
- * les protéines qui manquent, et selon le sport — glucides avant la séance, protéines après, léger en sèche, dense en
- * prise de muscle. Fonction pure (testable) ; `suggererRepas` l'alimente depuis la base.
+ * Crée une recette : avec des ingrédients (aliments + grammes), les macros par portion sont calculées ; sans
+ * ingrédients, elles sont saisies à la main (kcal obligatoire).
  */
-export function classerSuggestions(
-  recettes: RecetteSortie[],
-  p: { repas: Repas; budget_kcal: number; reste_proteines: number; sport: ContexteSport; max?: number },
-): Suggestion[] {
-  if (p.budget_kcal < 80) return [];
-  const petit = p.repas === "collation" || p.repas === "encas";
-  const candidates: Array<Suggestion & { score: number }> = [];
-  for (const r of recettes) {
-    const convient = r.repas.includes(p.repas) || (petit && (r.repas.includes("collation") || r.repas.includes("encas")));
-    if (!convient) continue;
-    let meilleur: (Suggestion & { score: number }) | null = null;
-    for (const portions of PORTIONS) {
-      // Un plat se propose jusqu'à une portion et demie ; doubler n'a de sens que pour une collation.
-      if (portions > 1.5 && !petit) continue;
-      const kcal = r.kcal * portions;
-      if (kcal > p.budget_kcal * 1.1 || kcal < 60) continue;
-      const prot = r.prot * portions;
-      let score = 100 - (Math.abs(p.budget_kcal - kcal) / p.budget_kcal) * 100;
-      if (p.reste_proteines > 0) score += (Math.min(prot, p.reste_proteines) / Math.max(20, p.reste_proteines)) * 40;
-      const raisons: string[] = [];
-      const a = (tag: string) => r.tags.includes(tag);
-      if (p.sport.seance_a_venir && a("avant_seance")) {
-        score += 25;
-        raisons.push("des glucides avant ta séance");
-      }
-      if (p.sport.seance_faite && a("apres_seance")) {
-        score += 25;
-        raisons.push("pour récupérer après ta séance");
-      }
-      if (p.sport.objectif === "perte_de_gras") {
-        if (a("seche")) {
-          score += 12;
-          raisons.push("rassasiant pour peu de calories");
-        }
-        if (a("leger")) score += 6;
-      } else if (p.sport.objectif === "hypertrophie" || p.sport.objectif === "force") {
-        if (a("masse")) {
-          score += 8;
-          raisons.push("dense, pour ta prise de muscle");
-        }
-        if (a("riche_proteines")) score += 6;
-      }
-      if (portions !== 1) score -= 6;
-      if (p.reste_proteines > 15 && prot >= 20 && !raisons.length) raisons.push(`${Math.round(prot)} g de protéines`);
-      const s = {
-        ...r,
-        portions,
-        kcal: Math.round(kcal),
-        prot: Math.round(prot),
-        gluc: Math.round(r.gluc * portions),
-        lip: Math.round(r.lip * portions),
-        raison: raisons[0] ?? "dans ton budget",
-        score,
-      };
-      if (!meilleur || s.score > meilleur.score) meilleur = s;
-    }
-    if (meilleur) candidates.push(meilleur);
+export async function creerRecette(db: KvaliaClient, userId: string, brut: RecetteEntree): Promise<RecetteSortie> {
+  const e = RecetteEntree.parse(brut);
+  if (!e.ingredients.length && e.kcal === undefined) throw new Error("Donner les ingrédients de la recette, ou ses calories par portion (kcal).");
+  const macros = e.ingredients.length
+    ? await composerRecette(db, e.ingredients, e.portions)
+    : { ingredients_detail: [], kcal: Math.round(e.kcal ?? 0), prot: e.prot ?? 0, gluc: e.gluc ?? 0, lip: e.lip ?? 0, fibres: e.fibres ?? null };
+  const { data, error } = await db
+    .from("recettes")
+    .insert({
+      user_id: userId,
+      nom: e.nom,
+      type: typeRecette(e.repas),
+      portions: e.portions,
+      repas: e.repas,
+      tags: e.tags,
+      temps_min: e.temps_min ?? null,
+      etapes: e.etapes,
+      instructions: e.etapes.join("\n") || null,
+      favori: e.favori ?? false,
+      ...macros,
+    })
+    .select(COLONNES_RECETTE)
+    .single();
+  if (error) throw error;
+  return versRecette(data);
+}
+
+/** Modifie une recette (seuls les champs donnés changent). De nouveaux ingrédients ou portions recalculent les macros. */
+export async function modifierRecette(db: KvaliaClient, userId: string, brut: ModificationRecette): Promise<RecetteSortie> {
+  const { id, ...m } = ModificationRecette.parse(brut);
+  const { data: avant, error: errLu } = await db.from("recettes").select(COLONNES_RECETTE).eq("id", id).eq("user_id", userId).eq("actif", true).maybeSingle();
+  if (errLu) throw errLu;
+  if (!avant) throw new Error("Recette introuvable.");
+  const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+  if (m.nom !== undefined) patch.nom = m.nom;
+  if (m.repas !== undefined) {
+    patch.repas = m.repas;
+    patch.type = typeRecette(m.repas);
   }
-  return candidates
-    .sort((x, y) => y.score - x.score || x.nom.localeCompare(y.nom))
-    .slice(0, p.max ?? 4)
-    .map(({ score: _score, ...s }) => s);
+  if (m.tags !== undefined) patch.tags = m.tags;
+  if (m.temps_min !== undefined) patch.temps_min = m.temps_min;
+  if (m.favori !== undefined) patch.favori = m.favori;
+  if (m.etapes !== undefined) {
+    patch.etapes = m.etapes;
+    patch.instructions = m.etapes.join("\n") || null;
+  }
+  const portions = m.portions ?? Number(avant.portions ?? 1);
+  if (m.portions !== undefined) patch.portions = m.portions;
+  const anciens = versRecette(avant).ingredients.flatMap((i) => (i.aliment_id ? [{ aliment_id: i.aliment_id, quantite_g: i.g }] : []));
+  if (m.ingredients?.length) Object.assign(patch, await composerRecette(db, m.ingredients, portions));
+  else if (m.ingredients) Object.assign(patch, { ingredients_detail: [] });
+  else if (m.portions !== undefined && anciens.length) Object.assign(patch, await composerRecette(db, anciens, portions));
+  // Macros saisies à la main : seulement pour une recette sans ingrédients.
+  if (!(m.ingredients?.length ?? anciens.length)) for (const k of ["kcal", "prot", "gluc", "lip", "fibres"] as const) if (m[k] !== undefined) patch[k] = m[k];
+  const { data, error } = await db
+    .from("recettes")
+    .update(patch as never)
+    .eq("id", id)
+    .eq("user_id", userId)
+    .select(COLONNES_RECETTE)
+    .single();
+  if (error) throw error;
+  return versRecette(data);
 }
 
-/**
- * Budget de calories pour un repas : ce qu'il reste aujourd'hui, moins ce qu'on réserve aux repas principaux
- * encore à venir et pas encore saisis, plafonné à 1,4 × la part habituelle de ce repas.
- */
-export function budgetRepas(p: { repas: Repas; cible: number; reste: number; repas_saisis: Repas[] }): number {
-  if (p.reste <= 0) return 0;
-  const i = REPAS.indexOf(p.repas);
-  const reserve = REPAS.slice(i + 1)
-    .filter((r) => (r === "petit_dej" || r === "dejeuner" || r === "diner") && !p.repas_saisis.includes(r))
-    .reduce((a, r) => a + PART_REPAS[r] * p.cible, 0);
-  const plafond = PART_REPAS[p.repas] * p.cible * 1.4;
-  const budget = Math.min(plafond, p.reste - reserve);
-  // Journée déjà chargée : on propose quand même quelque chose de petit plutôt que rien.
-  return Math.round(budget >= 100 ? budget : Math.min(p.reste, 150));
+/** Retire une recette de la base (les lignes déjà notées au journal restent telles quelles). */
+export async function supprimerRecette(db: KvaliaClient, userId: string, id: string) {
+  const { data, error } = await db.from("recettes").update({ actif: false, favori: false }).eq("id", id).eq("user_id", userId).select("id");
+  if (error) throw error;
+  return { id, supprime: (data ?? []).length > 0 };
 }
 
-/**
- * « Il me reste 300 kcal, je mange quoi ? » : pour le repas demandé (ou celui du moment), calcule le budget et
- * propose les recettes qui vont le mieux, selon le reste du jour, les protéines manquantes et le sport du jour.
- */
-export async function suggererRepas(db: KvaliaClient, userId: string, entree: { jour?: string; repas?: Repas; budget_kcal?: number } = {}) {
-  const jour = entree.jour ?? aujourdhuiIso();
-  const repas = entree.repas ?? repasDuMoment();
-  const [journal, recettes, { data: prog }] = await Promise.all([
-    journalDuJour(db, userId, jour),
-    listerRecettes(db, userId),
-    db.from("programmes").select("rythme").eq("user_id", userId).eq("actif", true).maybeSingle(),
-  ]);
-  const sport: ContexteSport = {
-    objectif: ((prog?.rythme as { objectif?: string } | null)?.objectif as string | undefined) ?? null,
-    seance_a_venir: journal.seances.some((s) => s.etat === "prevue" || s.etat === "en_cours"),
-    seance_faite: journal.seances.some((s) => s.etat === "faite"),
-  };
-  const budget =
-    entree.budget_kcal ??
-    budgetRepas({ repas, cible: journal.cible, reste: journal.reste, repas_saisis: journal.repas.filter((r) => r.lignes.length).map((r) => r.repas) });
-  const reste_proteines = Math.max(0, journal.proteines_cible - journal.proteines);
-  const suggestions = classerSuggestions(recettes, { repas, budget_kcal: budget, reste_proteines, sport });
-  const message =
-    journal.reste <= 0
-      ? "Tu as atteint ta cible du jour."
-      : suggestions.length
-        ? `Il te reste ${nf(journal.reste)} kcal${reste_proteines > 0 ? ` et ${Math.round(reste_proteines)} g de protéines` : ""} : pour ${LIBELLES_REPAS[repas].toLowerCase()}, vise environ ${nf(budget)} kcal.`
-        : `Il te reste ${nf(journal.reste)} kcal : pas de recette adaptée, cherche un aliment simple.`;
+// ---------- Mes repas (repas enregistrés : plusieurs éléments notés d'un geste) ----------
+
+export const RepasEnregistreEntree = z.object({
+  nom: z.string().trim().min(1).max(80),
+  repas: Repas.nullable().optional().describe("Repas habituel (facultatif) : celui où il sera noté par défaut"),
+  elements: z.array(ElementRepas).max(30).optional().describe("Ce qui compose le repas : aliments, recettes ou saisies libres"),
+  depuis: z
+    .object({ jour: z.string().date(), repas: Repas })
+    .optional()
+    .describe("À la place d'`elements` : reprendre ce qui a été noté au journal ce jour-là, à ce repas"),
+  favori: z.boolean().optional(),
+});
+export type RepasEnregistreEntree = z.input<typeof RepasEnregistreEntree>;
+export const ModificationRepasEnregistre = RepasEnregistreEntree.omit({ depuis: true }).partial().extend({ id: z.string().uuid() });
+export type ModificationRepasEnregistre = z.input<typeof ModificationRepasEnregistre>;
+
+export type RepasEnregistre = {
+  id: string;
+  nom: string;
+  repas: Repas | null;
+  favori: boolean;
+  kcal: number;
+  prot: number;
+  gluc: number;
+  lip: number;
+  elements: LigneRepas[];
+};
+
+function versRepasEnregistre(r: { id: string; nom: string; repas: string | null; favori: boolean | null; elements: unknown }): RepasEnregistre {
+  const elements = (Array.isArray(r.elements) ? r.elements : []) as LigneRepas[];
+  const somme = (k: "kcal" | "prot" | "gluc" | "lip") => Math.round(elements.reduce((a, l) => a + Number(l[k] ?? 0), 0));
+  const repas = Repas.safeParse(r.repas);
   return {
-    jour,
-    repas,
-    libelle_repas: LIBELLES_REPAS[repas],
-    reste_kcal: journal.reste,
-    reste_proteines: Math.round(reste_proteines),
-    budget_kcal: budget,
-    sport,
-    message,
-    suggestions,
+    id: r.id,
+    nom: r.nom,
+    repas: repas.success ? repas.data : null,
+    favori: r.favori === true,
+    kcal: somme("kcal"),
+    prot: somme("prot"),
+    gluc: somme("gluc"),
+    lip: somme("lip"),
+    elements,
   };
+}
+const COLONNES_REPAS = "id, nom, repas, favori, elements";
+
+/** Les repas enregistrés de l'utilisateur, favoris d'abord puis par nom. */
+export async function listerRepasEnregistres(db: KvaliaClient, userId: string, filtre: { favoris?: boolean } = {}): Promise<RepasEnregistre[]> {
+  const { data, error } = await db.from("repas_enregistres").select(COLONNES_REPAS).eq("user_id", userId).order("nom");
+  if (error) throw error;
+  return (data ?? [])
+    .map(versRepasEnregistre)
+    .filter((r) => !filtre.favoris || r.favori)
+    .sort((a, b) => Number(b.favori) - Number(a.favori) || a.nom.localeCompare(b.nom, "fr"));
+}
+
+async function resoudreElements(db: KvaliaClient, userId: string, elements: Array<z.infer<typeof ElementRepas>>): Promise<LigneRepas[]> {
+  const lignes: LigneRepas[] = [];
+  for (const e of elements) lignes.push(await resoudreElement(db, userId, e));
+  return lignes;
+}
+
+/**
+ * Enregistre un repas réutilisable : une liste d'éléments (aliments, recettes, saisies libres), ou ce qui a été
+ * noté au journal un jour donné à un repas donné (`depuis`). Les macros de chaque élément sont figées.
+ */
+export async function creerRepasEnregistre(db: KvaliaClient, userId: string, brut: RepasEnregistreEntree): Promise<RepasEnregistre> {
+  const e = RepasEnregistreEntree.parse(brut);
+  let elements: LigneRepas[];
+  if (e.elements?.length) elements = await resoudreElements(db, userId, e.elements);
+  else if (e.depuis) {
+    const { data, error } = await db
+      .from("journal_repas")
+      .select("libelle, kcal, prot, gluc, lip, fibres, aliment_id, quantite_g, recette_id, portions")
+      .eq("user_id", userId)
+      .eq("jour", e.depuis.jour)
+      .eq("repas", e.depuis.repas)
+      .order("created_at");
+    if (error) throw error;
+    elements = (data ?? []).map((l) => ({
+      libelle: l.libelle ?? "Sans nom",
+      kcal: Math.round(Number(l.kcal ?? 0)),
+      prot: Number(l.prot ?? 0),
+      gluc: Number(l.gluc ?? 0),
+      lip: Number(l.lip ?? 0),
+      fibres: l.fibres == null ? null : Number(l.fibres),
+      aliment_id: l.aliment_id,
+      quantite_g: l.quantite_g == null ? null : Number(l.quantite_g),
+      recette_id: l.recette_id,
+      portions: Number(l.portions ?? 1),
+    }));
+    if (!elements.length) throw new Error(`Rien de noté pour ${LIBELLES_REPAS[e.depuis.repas].toLowerCase()} le ${e.depuis.jour}.`);
+  } else throw new Error("Donner les éléments du repas (elements), ou le repas du journal à reprendre (depuis).");
+  const { data, error } = await db
+    .from("repas_enregistres")
+    .insert({ user_id: userId, nom: e.nom, repas: e.repas ?? e.depuis?.repas ?? null, favori: e.favori ?? false, elements })
+    .select(COLONNES_REPAS)
+    .single();
+  if (error) throw error;
+  return versRepasEnregistre(data);
+}
+
+/** Modifie un repas enregistré (seuls les champs donnés changent ; `elements` remplace toute la liste). */
+export async function modifierRepasEnregistre(db: KvaliaClient, userId: string, brut: ModificationRepasEnregistre): Promise<RepasEnregistre> {
+  const { id, ...m } = ModificationRepasEnregistre.parse(brut);
+  const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+  if (m.nom !== undefined) patch.nom = m.nom;
+  if (m.repas !== undefined) patch.repas = m.repas;
+  if (m.favori !== undefined) patch.favori = m.favori;
+  if (m.elements !== undefined) {
+    if (!m.elements.length) throw new Error("Un repas enregistré garde au moins un élément : supprime-le plutôt.");
+    patch.elements = await resoudreElements(db, userId, m.elements);
+  }
+  const { data, error } = await db
+    .from("repas_enregistres")
+    .update(patch as never)
+    .eq("id", id)
+    .eq("user_id", userId)
+    .select(COLONNES_REPAS)
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) throw new Error("Repas enregistré introuvable.");
+  return versRepasEnregistre(data);
+}
+
+export async function supprimerRepasEnregistre(db: KvaliaClient, userId: string, id: string) {
+  const { data, error } = await db.from("repas_enregistres").select("id").eq("id", id).eq("user_id", userId).maybeSingle();
+  if (error) throw error;
+  if (!data) return { id, supprime: false };
+  const { error: errDel } = await db.from("repas_enregistres").delete().eq("id", id).eq("user_id", userId);
+  if (errDel) throw errDel;
+  return { id, supprime: true };
+}
+
+export const EntreeNoterRepas = z.object({
+  repas_id: z.string().uuid().describe("Repas enregistré (lister_repas)"),
+  jour: z.string().date().optional().describe("Jour où le noter (aujourd'hui par défaut)"),
+  repas: Repas.optional().describe("Par défaut : le repas habituel du repas enregistré, sinon le repas du moment"),
+});
+
+/** Note un repas enregistré au journal : tous ses éléments, d'un geste. */
+export async function noterRepasEnregistre(db: KvaliaClient, userId: string, entree: z.input<typeof EntreeNoterRepas>) {
+  const e = EntreeNoterRepas.parse(entree);
+  const { data, error } = await db.from("repas_enregistres").select(COLONNES_REPAS).eq("id", e.repas_id).eq("user_id", userId).maybeSingle();
+  if (error) throw error;
+  if (!data) throw new Error("Repas enregistré introuvable.");
+  const r = versRepasEnregistre(data);
+  const jour = e.jour ?? aujourdhuiIso();
+  const repas = e.repas ?? r.repas ?? repasDuMoment();
+  const lignes = r.elements.map((l) => ({ ...l, user_id: userId, jour, repas, source: "manuel" as const }));
+  const { error: errInsert } = await db.from("journal_repas").insert(lignes);
+  if (errInsert) throw errInsert;
+  return { jour, repas, nom: r.nom, lignes: lignes.length, kcal: r.kcal };
+}
+
+// ---------- Favoris (aliments, recettes, repas enregistrés) ----------
+
+export const EntreeFavori = z.object({
+  genre: z.enum(["aliment", "recette", "repas"]),
+  id: z.string().min(1).describe("Identifiant de l'aliment, de la recette ou du repas enregistré"),
+  favori: z.boolean().default(true).describe("false pour le retirer des favoris"),
+});
+
+/** Met en favori (ou retire des favoris) un aliment, une recette ou un repas enregistré. */
+export async function marquerFavori(db: KvaliaClient, userId: string, entree: z.input<typeof EntreeFavori>) {
+  const e = EntreeFavori.parse(entree);
+  if (e.genre === "aliment") await marquerAlimentFavori(db, userId, e.id, e.favori);
+  else {
+    const { data, error } = await db
+      .from(e.genre === "recette" ? "recettes" : "repas_enregistres")
+      .update({ favori: e.favori })
+      .eq("id", e.id)
+      .eq("user_id", userId)
+      .select("id");
+    if (error) throw error;
+    if (!data?.length) throw new Error(e.genre === "recette" ? "Recette introuvable." : "Repas enregistré introuvable.");
+  }
+  return { genre: e.genre, id: e.id, favori: e.favori };
+}
+
+/** Tous les favoris : aliments, recettes et repas enregistrés. */
+export async function listerFavoris(db: KvaliaClient, userId: string) {
+  const [aliments, recettes, repas] = await Promise.all([
+    listerAlimentsFavoris(db, userId),
+    listerRecettes(db, userId, { favoris: true }),
+    listerRepasEnregistres(db, userId, { favoris: true }),
+  ]);
+  return { aliments, recettes, repas };
 }

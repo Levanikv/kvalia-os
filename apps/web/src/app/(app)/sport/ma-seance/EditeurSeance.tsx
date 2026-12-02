@@ -30,7 +30,10 @@ const TYPES: Array<[string, string]> = [
   ["hiit", "HIIT"],
   ["cardio", "Cardio"],
   ["maison", "Maison"],
+  ["boxe", "Boxe"],
 ];
+/** Séances au chrono : elles peuvent ne pas avoir d'exercices (même règle que le noyau). */
+const SANS_EXERCICES = ["boxe", "cardio", "hiit"];
 const JOURS = [
   { v: 1, l: "L" },
   { v: 2, l: "M" },
@@ -51,6 +54,7 @@ export function EditeurSeance({ refs, dates, programmeActif, modele, joursPlanif
   const [, start] = useTransition();
   const [nom, setNom] = useState(modele?.nom ?? "");
   const [type, setType] = useState(modele?.type ?? "full");
+  const [notes, setNotes] = useState(modele?.notes ?? "");
   const [exos, setExos] = useState<Exo[]>(
     modele?.exercices.map(({ exercice_id, series, reps, repos_s, charge_kg }) => ({ exercice_id, series, reps, repos_s, charge_kg })) ?? [],
   );
@@ -90,7 +94,7 @@ export function EditeurSeance({ refs, dates, programmeActif, modele, joursPlanif
       .slice(0, 60);
   }, [refs, recherche, partie]);
   const duree = exos.length ? dureeModele(exos) : 0;
-  const valide = nom.trim().length > 0 && exos.length > 0;
+  const valide = nom.trim().length > 0 && (exos.length > 0 || SANS_EXERCICES.includes(type));
 
   function maj(i: number, p: Partial<Exo>) {
     setExos((xs) => xs.map((x, k) => (k === i ? { ...x, ...p } : x)));
@@ -108,7 +112,7 @@ export function EditeurSeance({ refs, dates, programmeActif, modele, joursPlanif
   function enregistrer() {
     setOccupe(true);
     setErreur(null);
-    const entree = { nom: nom.trim(), type, exercices: exos };
+    const entree = { nom: nom.trim(), type, notes: notes.trim() || null, exercices: exos };
     start(async () => {
       try {
         if (modele) {
@@ -214,6 +218,18 @@ export function EditeurSeance({ refs, dates, programmeActif, modele, joursPlanif
         </div>
       </section>
 
+      <label className="flex flex-col gap-[var(--stack-xs)]">
+        <span className="px-[var(--inline-xs)] type-title-sm">Consignes (facultatif)</span>
+        <textarea
+          value={notes}
+          onChange={(e) => setNotes(e.target.value)}
+          maxLength={500}
+          rows={2}
+          placeholder="Ex. 8 rounds de 3 min, 1 min de repos"
+          className="w-full rounded-[var(--radius-input)] border border-line-default bg-surface-container-default px-[var(--inset-md)] py-[var(--inset-sm)] type-body-md outline-none focus:border-focus-ring"
+        />
+      </label>
+
       <section className="flex flex-col gap-[var(--stack-sm)]">
         <div className="flex items-baseline justify-between px-[var(--inline-xs)]">
           <h2 className="type-title-lg">Exercices</h2>
@@ -221,7 +237,9 @@ export function EditeurSeance({ refs, dates, programmeActif, modele, joursPlanif
         </div>
         {exos.length === 0 && (
           <p className="rounded-[var(--radius-card)] border border-dashed border-line-strong p-[var(--inset-lg)] text-center type-body-sm text-fg-secondary">
-            Pas encore d’exercice. Ajoute-les depuis la bibliothèque (317 mouvements en vidéo).
+            {SANS_EXERCICES.includes(type)
+              ? "Pas d’exercice : la séance se fera au chrono. Tu peux aussi en ajouter depuis la bibliothèque."
+              : "Pas encore d’exercice. Ajoute-les depuis la bibliothèque."}
           </p>
         )}
         <ol className="flex flex-col gap-[var(--stack-sm)]">
@@ -407,7 +425,7 @@ export function EditeurSeance({ refs, dates, programmeActif, modele, joursPlanif
               </div>
               <ChoixDate valeur={depuis} onChange={setDepuis} aujourdhui={dates.aujourdhui} titre="Chaque semaine à partir du" />
               <p className="type-body-sm text-fg-secondary">
-                Chaque {NOMS_JOURS[jour]}, elle remplace la séance générée (ou s’ajoute si c’était repos). En semaine de décharge, une série de moins.
+                Chaque {NOMS_JOURS[jour]}, elle prend la place de la séance du même jour dans ta semaine type (ou s’ajoute si c’était repos).
               </p>
             </>
           ) : (
@@ -425,7 +443,7 @@ export function EditeurSeance({ refs, dates, programmeActif, modele, joursPlanif
         <h2 className="type-title-lg">Supprimer « {modele?.nom} » ?</h2>
         <p className="mt-[var(--stack-xs)] type-body-md text-fg-secondary">
           {joursPlanifies.length
-            ? "Ses jours au programme repassent en séances générées à partir d’aujourd’hui. L’historique reste."
+            ? "Elle sort de ton programme : ses séances à venir disparaissent, les autres jours ne bougent pas. L’historique reste."
             : "Les séances déjà faites restent dans l’historique."}
         </p>
         <div className="mt-[var(--stack-lg)] flex gap-[var(--inline-md)]">

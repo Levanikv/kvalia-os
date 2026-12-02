@@ -130,7 +130,7 @@ export function actionPour(key: ModuleKey): ActionBarre {
   return "capture";
 }
 
-/** Déduit le module depuis le premier segment d'un chemin. `/nutrition/plan` → nutrition ; `/` → home. */
+/** Déduit le module depuis le premier segment d'un chemin. `/nutrition/recettes` → nutrition ; `/` → home. */
 export function moduleDepuisChemin(pathname: string): ModuleKey {
   const premier = pathname.split("/")[1] ?? "";
   const m = modules.find((x) => x.key === premier);

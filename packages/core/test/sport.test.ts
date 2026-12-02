@@ -2,165 +2,319 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   PARAMETRES_SPORT_DEFAUT,
   ParametresSport,
-  cocherExercice,
-  equivalents,
-  genererProgramme,
-  kcalPour,
-  phasesProgramme,
-  planSemaine,
-  seancesDuJour,
-  trierSeancesDuJour,
-  remplacerExercice,
-  terminerSeance,
-  peutDemarrer,
-  parametresDepuisReponses,
-  plagesPhases,
-  reponsesDepuisParametres,
+  CLASSIQUES,
+  appliquerProfil,
+  arreterProgramme,
   chargerModeles,
-  creerModeleSeance,
-  modifierModeleSeance,
-  modifierProgramme,
-  planifierModeleSeance,
-  supprimerModeleSeance,
-  reinitialiserSport,
-  joursDeSeance,
-  premierJourSeance,
-  chronoSecondes,
+  chercherExercices,
   chronoSeance,
+  chronoSecondes,
+  ciblesDepuisProfil,
+  cocherExercice,
+  creerModeleSeance,
+  creerProgramme,
   defiSemaine,
   demarrerSeance,
+  deplacerSeance,
+  equivalents,
   exerciceEnCours,
+  joursDeSeance,
+  kcalPour,
+  masseMaigre,
+  modifierModeleSeance,
+  modifierProgramme,
+  nomUsuel,
+  parametresSport,
+  peutDemarrer,
+  planifierModeleSeance,
+  poidsCibleParDefaut,
+  premierJourSeance,
+  recalerSeancesManquees,
+  reinitialiserSport,
+  remplacerExercice,
   repsPrescrites,
+  seancesDuJour,
   seriesFaites,
+  simplicite,
+  supprimerModeleSeance,
+  terminerSeance,
+  trierSeancesDuJour,
   validerSerie,
   volumeSeance,
-  ciblesDepuisProfil,
-  deconseille,
-  masseMaigre,
-  CLASSIQUES,
-  deplacerSeance,
-  nomUsuel,
-  recalerSeancesManquees,
-  simplicite,
 } from "../src/sport";
-import { METHODES, choisirMethode } from "../src/methodes";
 import { executer } from "../src/actions";
 import { USER, exercicesRef, fausseDb } from "./fausse-db";
 
 const refs = exercicesRef();
-const base = () => fausseDb({ exercices_ref: refs, programmes: [], seances: [], exercices_seance: [], pesees: [], profils: [{ id: USER, reglages: {} }] });
+const idDe = (nom: string) => refs.find((r) => r.nom === nom)!.id as string;
+const base = (plus: Record<string, any[]> = {}) =>
+  fausseDb({
+    exercices_ref: refs,
+    programmes: [],
+    seances: [],
+    exercices_seance: [],
+    pesees: [],
+    modeles_seance: [],
+    modeles_seance_exercices: [],
+    profils: [{ id: USER, reglages: { sport: { poids_kg: 80 } } }],
+    ...plus,
+  });
+const ctx = (db: any) => ({ db, userId: USER });
+const jourSemaine = (jour: string) => new Date(jour + "T12:00:00Z").getUTCDay();
+
+/** Les séances de l'utilisateur, telles qu'il les aurait créées lui-même. */
+const SEANCES: Record<string, { type: "upper" | "lower" | "push" | "pull" | "legs"; exercices: string[] }> = {
+  "Upper A": { type: "upper", exercices: ["Barbell Bench Press", "Cable Seated Row", "Dumbbell Seated Shoulder Press", "Dumbbell Biceps Curl"] },
+  "Lower A": { type: "lower", exercices: ["Barbell Full Squat", "Barbell Romanian Deadlift", "Lever Leg Extension"] },
+  "Upper B": { type: "upper", exercices: ["Cable Pulldown (Pro Lat Bar)", "Dumbbell Incline Bench Press", "Dumbbell Lateral Raise", "Cable Pushdown"] },
+  "Lower B": { type: "lower", exercices: ["Sled 45° Leg Press", "Lever Lying Leg Curl", "Lever Leg Extension"] },
+  Push: { type: "push", exercices: ["Barbell Bench Press", "Dumbbell Seated Shoulder Press", "Cable Pushdown"] },
+  Pull: { type: "pull", exercices: ["Cable Pulldown (Pro Lat Bar)", "Cable Seated Row", "Dumbbell Biceps Curl"] },
+  Legs: { type: "legs", exercices: ["Barbell Full Squat", "Lever Lying Leg Curl", "Lever Leg Extension"] },
+};
+const creerSeance = async (db: any, nom: string) =>
+  (
+    await creerModeleSeance(db, USER, {
+      nom,
+      type: SEANCES[nom].type,
+      exercices: SEANCES[nom].exercices.map((n, i) => ({
+        exercice_id: idDe(n),
+        series: i === 0 ? 4 : 3,
+        reps: i === 0 ? "6-8" : "10-12",
+        repos_s: i === 0 ? 120 : 75,
+      })),
+    })
+  ).id;
+const creerBoxe = async (db: any) => (await creerModeleSeance(db, USER, { nom: "Boxe", type: "boxe", notes: "8 rounds de 3 min", exercices: [] })).id;
+
+/** Le programme type des tests : Upper / Lower lun. mar. jeu. ven. + boxe le mercredi, 12 semaines. */
+async function installer(
+  db: any,
+  debut: string,
+  o: { jours?: Record<number, string>; boxe?: number | null; semaines?: number } = {},
+): Promise<Awaited<ReturnType<typeof creerProgramme>>> {
+  const jours = o.jours ?? { 1: "Upper A", 2: "Lower A", 4: "Upper B", 5: "Lower B" };
+  const seances: Array<{ jour: number; modele_id: string }> = [];
+  for (const [jour, nom] of Object.entries(jours)) seances.push({ jour: Number(jour), modele_id: await creerSeance(db, nom) });
+  const boxe = o.boxe === undefined ? 3 : o.boxe;
+  if (boxe !== null) seances.push({ jour: boxe, modele_id: await creerBoxe(db) });
+  return creerProgramme(db, USER, { nom: "Upper / Lower", semaines: o.semaines ?? 12, seances, debut });
+}
+
+// « Aujourd'hui » = lundi 9 nov. 2026, 11 h à Paris, sauf mention contraire.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-11-09T10:00:00Z"));
+});
+afterEach(() => vi.useRealTimers());
 
 describe("kcalPour", () => {
   it("MET × poids × durée (h), arrondi", () => {
-    expect(kcalPour(6, 80, 3600)).toBe(480);
-    expect(kcalPour(5, 82, 390)).toBe(44);
+    expect(kcalPour(5, 80, 3600)).toBe(400);
+    expect(kcalPour(7.8, 80, 1800)).toBe(312);
   });
 });
 
 describe("ParametresSport", () => {
-  it("a des valeurs par défaut cohérentes (4 salle + 1 boxe, 60 min, 12 semaines)", () => {
+  it("a des valeurs par défaut cohérentes (4 salle + 1 boxe, 60 min, 12 semaines, mode programme)", () => {
     expect(PARAMETRES_SPORT_DEFAUT.rythme).toEqual({ salle: 4, boxe: 1 });
     expect(PARAMETRES_SPORT_DEFAUT.duree_min).toBe(60);
     expect(PARAMETRES_SPORT_DEFAUT.semaines).toBe(12);
+    expect(PARAMETRES_SPORT_DEFAUT.mode).toBe("programme");
   });
   it("rejette un rythme impossible", () => {
     expect(ParametresSport.safeParse({ rythme: { salle: 9, boxe: 0 } }).success).toBe(false);
   });
+  it("regler_sport change le mode sans toucher au reste ; l'ancien mode « à la carte » se lit « mes_seances »", async () => {
+    const db = base();
+    const p = await executer("regler_sport", { mode: "mes_seances" }, ctx(db));
+    expect(p.mode).toBe("mes_seances");
+    expect(p.duree_min).toBe(PARAMETRES_SPORT_DEFAUT.duree_min);
+    db.tables.profils[0].reglages.sport = { mode: "a_la_carte", duree_min: 45 };
+    expect(await parametresSport(db, USER)).toMatchObject({ mode: "mes_seances", duree_min: 45 });
+  });
 });
 
-describe("genererProgramme", () => {
-  it("génère 12 semaines × (4 salle + 1 boxe) à partir d'un lundi, en blocs de 4", async () => {
+describe("chercher un exercice", () => {
+  it("tous les mots du nom, les classiques d'abord, sous leur nom d'usage", async () => {
+    const r = await executer("chercher_exercice", { requete: "bench press" }, ctx(base()));
+    expect(r.length).toBeGreaterThan(3);
+    expect(r[0]).toMatchObject({ id: idDe("Barbell Bench Press"), nom: "Barbell Bench Press", classique: true });
+    expect(r.slice(0, 3).every((x) => x.classique && /bench press/i.test(x.nom))).toBe(true);
+    expect((await chercherExercices(base(), { requete: "lat pulldown" }))[0].id).toBe(idDe("Cable Pulldown (Pro Lat Bar)"));
+  });
+  it("filtre par partie du corps et matériel ; sans requête, les classiques de la partie", async () => {
+    const r = await chercherExercices(base(), { partie: "back", equipement: "cable", limite: 50 });
+    expect(r.length).toBeGreaterThan(0);
+    expect(r.every((x) => x.partie_corps === "back" && x.equipement === "cable")).toBe(true);
+    expect(r[0].classique).toBe(true);
+    expect(await chercherExercices(base(), { requete: "zzzz" })).toEqual([]);
+  });
+});
+
+describe("creerProgramme : une semaine type faite de ses propres séances", () => {
+  it("pose 12 semaines × (4 salle + 1 boxe) à partir d'un lundi, avec les exercices et prescriptions des séances", async () => {
     const db = base();
-    const r = await genererProgramme(db, USER, { ...PARAMETRES_SPORT_DEFAUT, poids_kg: 80 }, "2026-11-09");
-    expect(r.nb_seances).toBe(60);
-    expect(r.debut).toBe("2026-11-09");
-    expect(r.fin).toBe("2027-01-31");
-    const seances = db.tables.seances;
-    expect(seances.filter((s: any) => s.type === "boxe")).toHaveLength(12);
-    expect(new Set(seances.map((s: any) => s.bloc))).toEqual(new Set([1, 2, 3]));
-    expect(seances.filter((s: any) => s.semaine === 4).every((s: any) => s.focus === "deload")).toBe(true);
+    const r = await installer(db, "2026-11-09");
+    expect(r).toMatchObject({ nom: "Upper / Lower", debut: "2026-11-09", fin: "2027-01-31", nb_seances: 60 });
+    const prog = db.tables.programmes[0];
+    expect(prog).toMatchObject({ nom: "Upper / Lower", actif: true, genere_par: "manuel" });
+    expect(prog.rythme.semaines).toBe(12);
+    const lundi = db.tables.seances.find((s: any) => s.jour === "2026-11-09");
+    expect(lundi).toMatchObject({ titre: "Upper A", type: "upper", semaine: 1, etat: "prevue", bloc: null, focus: null });
+    const exos = db.tables.exercices_seance.filter((e: any) => e.seance_id === lundi.id).sort((a: any, b: any) => a.ordre - b.ordre);
+    expect(exos.map((e: any) => e.exercice_id)).toEqual(SEANCES["Upper A"].exercices.map(idDe));
+    expect(exos[0]).toMatchObject({ series: 4, reps: "6-8", repos_s: 120 });
+    expect(exos[0].kcal).toBe(kcalPour(6, 80, 4 * (40 + 120)));
+    // Toutes les semaines sont identiques : rien n'est généré, pas de décharge.
+    const lundis = db.tables.seances.filter((s: any) => s.titre === "Upper A");
+    expect(lundis).toHaveLength(12);
+    expect(lundis.map((s: any) => s.semaine)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+    expect(
+      new Set(lundis.map((s: any) => db.tables.exercices_seance.filter((e: any) => e.seance_id === s.id).reduce((a: number, e: any) => a + e.series, 0))).size,
+    ).toBe(1);
+    // Les réglages suivent la semaine type.
+    const p = await parametresSport(db, USER);
+    expect(p).toMatchObject({ mode: "programme", jours_salle: [1, 2, 4, 5], jours_boxe: [3], rythme: { salle: 4, boxe: 1 }, semaines: 12 });
+    expect(p.seances_perso).toHaveLength(5);
   });
 
-  it("respecte la durée cible (+10 %) et ne répète pas un exercice dans une séance", async () => {
+  it("par l'outil : creer_programme puis programme_actif (semaine type, avancement)", async () => {
     const db = base();
-    await genererProgramme(db, USER, { ...PARAMETRES_SPORT_DEFAUT, poids_kg: 80 }, "2026-11-09");
-    for (const s of db.tables.seances.filter((x: any) => x.type !== "boxe")) {
-      expect(s.duree_min).toBeLessThanOrEqual(66);
-      const ids = db.tables.exercices_seance.filter((e: any) => e.seance_id === s.id).map((e: any) => e.exercice_id);
-      expect(new Set(ids).size).toBe(ids.length);
-      expect(ids.length).toBeGreaterThanOrEqual(4);
-    }
+    const a = await creerSeance(db, "Push");
+    const b = await creerSeance(db, "Pull");
+    expect((await executer("programme_actif", {}, ctx(db))).programme).toBeNull();
+    const r = await executer(
+      "creer_programme",
+      {
+        semaines: 4,
+        seances: [
+          { jour: 4, modele_id: b },
+          { jour: 2, modele_id: a },
+        ],
+      },
+      ctx(db),
+    );
+    expect(r).toMatchObject({ nom: "Mon programme", debut: "2026-11-10", fin: "2026-12-07", nb_seances: 8, nb_exercices: 24 });
+    const { programme } = await executer("programme_actif", {}, ctx(db));
+    expect(programme).toMatchObject({ nom: "Mon programme", semaines: 4, seances: { total: 8, faites: 0, a_venir: 8 } });
+    expect(programme!.semaine_type.map((x) => [x.jour, x.nom])).toEqual([
+      [2, "Push"],
+      [4, "Pull"],
+    ]);
   });
 
-  it("n'utilise que le matériel disponible", async () => {
+  it("refuse une séance inconnue, deux séances de salle le même jour, un début passé", async () => {
     const db = base();
-    await genererProgramme(db, USER, { ...PARAMETRES_SPORT_DEFAUT, materiel: ["dumbbell", "body weight"], poids_kg: 80 }, "2026-11-09");
-    const parId = new Map(refs.map((r) => [r.id, r]));
-    for (const e of db.tables.exercices_seance) expect(["dumbbell", "body weight"]).toContain(parId.get(e.exercice_id)!.equipement);
+    const a = await creerSeance(db, "Push");
+    const b = await creerSeance(db, "Pull");
+    const boxe = await creerBoxe(db);
+    await expect(creerProgramme(db, USER, { seances: [{ jour: 1, modele_id: "11111111-1111-4111-8111-111111111111" }] })).rejects.toThrow(/introuvable/);
+    await expect(
+      creerProgramme(db, USER, {
+        seances: [
+          { jour: 1, modele_id: a },
+          { jour: 1, modele_id: b },
+        ],
+      }),
+    ).rejects.toThrow(/une seule/);
+    await expect(creerProgramme(db, USER, { seances: [{ jour: 1, modele_id: a }], debut: "2026-11-02" })).rejects.toThrow(/passé/);
+    expect(db.tables.programmes).toHaveLength(0);
+    // Salle + boxe le même jour : c'est permis.
+    await creerProgramme(db, USER, {
+      semaines: 1,
+      seances: [
+        { jour: 1, modele_id: a },
+        { jour: 1, modele_id: boxe },
+      ],
+    });
+    expect((await seancesDuJour(db, USER, "2026-11-09")).map((s) => s.type)).toEqual(["push", "boxe"]);
   });
 
   it("un nouveau programme remplace l'ancien à partir de SA date de début : avant, l'ancien continue ; les faites restent", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-11-11T12:00:00Z"));
-    try {
-      const db = base();
-      await genererProgramme(db, USER, { ...PARAMETRES_SPORT_DEFAUT, poids_kg: 80 }, "2026-11-09");
-      const premier = db.tables.programmes[0].id;
-      const avantDebut = db.tables.seances.filter((s: any) => s.programme_id === premier && s.jour < "2026-11-23").map((s: any) => s.id);
-      expect(avantDebut.some((id: string) => db.tables.seances.find((s: any) => s.id === id).jour > "2026-11-11")).toBe(true);
-      await genererProgramme(db, USER, { ...PARAMETRES_SPORT_DEFAUT, rythme: { salle: 3, boxe: 0 }, jours_salle: [1, 3, 5], poids_kg: 80 }, "2026-11-23");
-      const ancien = db.tables.programmes.find((p: any) => p.id === premier);
-      expect(ancien.actif).toBe(false);
-      expect(ancien.fin).toBe("2026-11-22");
-      // L'ancien garde tout ce qui précède le 23 (même les séances à venir d'ici là) et rien après.
-      const restantes = db.tables.seances.filter((s: any) => s.programme_id === premier).map((s: any) => s.id);
-      expect(restantes.sort()).toEqual([...avantDebut].sort());
-      expect(db.tables.programmes.filter((p: any) => p.actif)).toHaveLength(1);
-    } finally {
-      vi.useRealTimers();
-    }
+    const db = base();
+    vi.setSystemTime(new Date("2026-11-09T12:00:00Z"));
+    await installer(db, "2026-11-09");
+    vi.setSystemTime(new Date("2026-11-11T12:00:00Z"));
+    const premier = db.tables.programmes[0].id;
+    const avantDebut = db.tables.seances.filter((s: any) => s.programme_id === premier && s.jour < "2026-11-23").map((s: any) => s.id);
+    expect(avantDebut.some((id: string) => db.tables.seances.find((s: any) => s.id === id).jour > "2026-11-11")).toBe(true);
+    await installer(db, "2026-11-23", { jours: { 1: "Push", 3: "Pull", 5: "Legs" }, boxe: null });
+    const ancien = db.tables.programmes.find((p: any) => p.id === premier);
+    expect(ancien.actif).toBe(false);
+    expect(ancien.fin).toBe("2026-11-22");
+    // L'ancien garde tout ce qui précède le 23 (même les séances à venir d'ici là) et rien après.
+    expect(
+      db.tables.seances
+        .filter((s: any) => s.programme_id === premier)
+        .map((s: any) => s.id)
+        .sort(),
+    ).toEqual([...avantDebut].sort());
+    expect(db.tables.programmes.filter((p: any) => p.actif)).toHaveLength(1);
   });
 
   it("un programme qui démarre aujourd'hui écrase la séance du jour (même en cours) mais ne double pas une séance faite", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date("2026-11-09T10:00:00Z"));
-    try {
-      const db = base();
-      await genererProgramme(db, USER, { ...PARAMETRES_SPORT_DEFAUT, poids_kg: 80 }, "2026-11-09");
-      const premier = db.tables.programmes[0].id;
-      const duJour = db.tables.seances.find((s: any) => s.jour === "2026-11-09" && s.type !== "boxe");
-      await demarrerSeance(db, USER, duJour.id);
-      await genererProgramme(db, USER, { ...PARAMETRES_SPORT_DEFAUT, poids_kg: 80 }, "2026-11-09");
-      expect(db.tables.seances.find((s: any) => s.id === duJour.id)).toBeUndefined();
-      const nouvelles = db.tables.seances.filter((s: any) => s.jour === "2026-11-09" && s.type !== "boxe");
-      expect(nouvelles).toHaveLength(1);
-      expect(nouvelles[0].programme_id).not.toBe(premier);
+    const db = base();
+    await installer(db, "2026-11-09");
+    const premier = db.tables.programmes[0].id;
+    const duJour = db.tables.seances.find((s: any) => s.jour === "2026-11-09" && s.type !== "boxe");
+    await demarrerSeance(db, USER, duJour.id);
+    await installer(db, "2026-11-09");
+    expect(db.tables.seances.find((s: any) => s.id === duJour.id)).toBeUndefined();
+    const nouvelles = db.tables.seances.filter((s: any) => s.jour === "2026-11-09" && s.type !== "boxe");
+    expect(nouvelles).toHaveLength(1);
+    expect(nouvelles[0].programme_id).not.toBe(premier);
+    // Séance du jour terminée puis nouveau programme : elle reste, et aucune séance de salle n'est ajoutée ce jour-là.
+    await terminerSeance(db, USER, nouvelles[0].id);
+    await installer(db, "2026-11-09");
+    const ceJour = db.tables.seances.filter((s: any) => s.jour === "2026-11-09" && s.type !== "boxe");
+    expect(ceJour).toHaveLength(1);
+    expect(ceJour[0].etat).toBe("faite");
+  });
 
-      // Séance du jour terminée puis nouveau programme : elle reste, et aucune séance de salle n'est ajoutée ce jour-là.
-      await terminerSeance(db, USER, nouvelles[0].id);
-      await genererProgramme(db, USER, { ...PARAMETRES_SPORT_DEFAUT, poids_kg: 80 }, "2026-11-09");
-      const ceJour = db.tables.seances.filter((s: any) => s.jour === "2026-11-09" && s.type !== "boxe");
-      expect(ceJour).toHaveLength(1);
-      expect(ceJour[0].etat).toBe("faite");
-    } finally {
-      vi.useRealTimers();
-    }
+  it("commence au premier jour de séance : samedi sans séance → lundi ; un jour de séance → le jour même, prêt à démarrer", async () => {
+    vi.setSystemTime(new Date("2026-11-14T10:00:00Z")); // samedi
+    const db = base();
+    const r = await installer(db, "2026-11-14", { jours: { 1: "Push", 4: "Pull" }, boxe: null });
+    expect(r.debut).toBe("2026-11-16");
+    expect(db.tables.seances.find((s: any) => s.jour < "2026-11-16")).toBeUndefined();
+    vi.setSystemTime(new Date("2026-11-12T10:00:00Z")); // jeudi
+    const db2 = base();
+    await installer(db2, "2026-11-12", { jours: { 1: "Push", 4: "Pull" }, boxe: null });
+    const duJour = db2.tables.seances.find((s: any) => s.jour === "2026-11-12");
+    expect((await demarrerSeance(db2, USER, duJour.id)).etat).toBe("en_cours");
+  });
+
+  it("premierJourSeance / joursDeSeance : la semaine type d'abord, sinon les jours cochés dans les réglages", () => {
+    const p = ParametresSport.parse({ rythme: { salle: 2, boxe: 0 }, jours_salle: [1, 4], jours_boxe: [] });
+    expect(joursDeSeance(p)).toEqual([1, 4]);
+    expect(premierJourSeance(p, "2026-11-14")).toBe("2026-11-16"); // samedi → lundi
+    expect(premierJourSeance(p, "2026-11-12")).toBe("2026-11-12"); // jeudi = jour de séance
+    expect(joursDeSeance(ParametresSport.parse({ ...p, seances_perso: [{ jour: 6, modele_id: "11111111-1111-4111-8111-111111111111" }] }))).toEqual([6]);
+  });
+
+  it("arrêter le programme : les séances à venir disparaissent, les faites restent, les séances perso aussi", async () => {
+    const db = base();
+    await installer(db, "2026-11-09");
+    const lundi = db.tables.seances.find((s: any) => s.jour === "2026-11-09" && s.type !== "boxe");
+    await terminerSeance(db, USER, lundi.id);
+    vi.setSystemTime(new Date("2026-11-11T10:00:00Z"));
+    const r = await executer("arreter_programme", {}, ctx(db));
+    expect(r.seances_supprimees).toBe(58);
+    expect(db.tables.programmes[0]).toMatchObject({ actif: false, fin: "2026-11-10" });
+    // Restent la séance faite et celle de mardi, manquée.
+    expect(db.tables.seances.map((s: any) => s.jour).sort()).toEqual(["2026-11-09", "2026-11-10"]);
+    expect(Object.keys(await chargerModeles(db, USER))).toHaveLength(5);
+    expect((await parametresSport(db, USER)).seances_perso).toEqual([]);
+    expect(await arreterProgramme(db, USER)).toEqual({ programme_id: null, seances_supprimees: 0 });
   });
 });
 
 describe("suivi d'une séance", () => {
-  // « Aujourd'hui » = lun. 9 nov. 2026 (jour des séances testées) : une séance ne se démarre que le jour J.
-  beforeEach(() => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date("2026-11-09T10:00:00Z"));
-  });
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
   it("cocher crédite les kcal et démarre la séance ; tout décocher la remet en prévue", async () => {
     const db = base();
-    await genererProgramme(db, USER, { ...PARAMETRES_SPORT_DEFAUT, poids_kg: 80 }, "2026-11-09");
+    await installer(db, "2026-11-09");
     const s = db.tables.seances.find((x: any) => x.jour === "2026-11-09");
     const exos = db.tables.exercices_seance.filter((e: any) => e.seance_id === s.id);
     const r1 = await cocherExercice(db, USER, exos[0].id, true);
@@ -173,7 +327,7 @@ describe("suivi d'une séance", () => {
 
   it("terminer compte le reste comme fait et fige les kcal", async () => {
     const db = base();
-    await genererProgramme(db, USER, { ...PARAMETRES_SPORT_DEFAUT, poids_kg: 80 }, "2026-11-09");
+    await installer(db, "2026-11-09");
     const s = db.tables.seances.find((x: any) => x.jour === "2026-11-09");
     const total = db.tables.exercices_seance.filter((e: any) => e.seance_id === s.id).reduce((a: number, e: any) => a + e.kcal, 0);
     const r = await terminerSeance(db, USER, s.id, 4);
@@ -182,20 +336,35 @@ describe("suivi d'une séance", () => {
     expect(db.tables.exercices_seance.filter((e: any) => e.seance_id === s.id).every((e: any) => e.fait)).toBe(true);
   });
 
-  it("une séance de boxe terminée vaut MET 7,8 × poids × durée prévue", async () => {
+  it("une séance de boxe (sans exercices) dure la durée des réglages et vaut MET 7,8 × poids × durée", async () => {
     const db = base();
-    await genererProgramme(db, USER, { ...PARAMETRES_SPORT_DEFAUT, poids_kg: 80 }, "2026-11-09");
+    await installer(db, "2026-11-09");
     const boxe = db.tables.seances.find((x: any) => x.type === "boxe");
+    expect(boxe).toMatchObject({ titre: "Boxe", duree_min: 60, notes: "8 rounds de 3 min" });
     vi.setSystemTime(new Date(boxe.jour + "T10:00:00Z"));
     const r = await terminerSeance(db, USER, boxe.id);
     expect(r.kcal).toBe(kcalPour(7.8, 80, 60 * 60));
+  });
+
+  it("deux séances le même jour : salle d'abord, puis boxe ; seance_du_jour rend les deux", async () => {
+    const db = base();
+    await installer(db, "2026-11-09", { boxe: 1 });
+    expect((await seancesDuJour(db, USER, "2026-11-09")).map((s) => s.type)).toEqual(["upper", "boxe"]);
+    const out = await executer("seance_du_jour", { jour: "2026-11-09" }, ctx(db));
+    expect(out.seances).toHaveLength(2);
+    expect(out.seance?.type).toBe("upper");
+    expect(
+      trierSeancesDuJour([
+        { type: "boxe", created_at: "2026-11-09T08:00:00Z" },
+        { type: "lower", created_at: "2026-11-09T09:00:00Z" },
+      ]).map((s) => s.type),
+    ).toEqual(["lower", "boxe"]);
   });
 });
 
 describe("equivalents / remplacerExercice", () => {
   it("propose des exercices du même muscle cible, matériel disponible", async () => {
-    const db = base();
-    const eq = await equivalents(db, "gv-0025", PARAMETRES_SPORT_DEFAUT.materiel, [], 5); // Barbell Bench Press
+    const eq = await equivalents(base(), "gv-0025", PARAMETRES_SPORT_DEFAUT.materiel, [], 5); // Barbell Bench Press
     expect(eq.length).toBe(5);
     expect(eq.every((e) => e.muscles.map((m) => m.toLowerCase()).includes("pectorals"))).toBe(true);
     expect(eq.find((e) => e.id === "gv-0025")).toBeUndefined();
@@ -203,7 +372,7 @@ describe("equivalents / remplacerExercice", () => {
 
   it("remplace dans toutes les séances à venir du programme, avec kcal recalculées et substitut_de renseigné", async () => {
     const db = base();
-    await genererProgramme(db, USER, { ...PARAMETRES_SPORT_DEFAUT, poids_kg: 80 }, "2026-11-09");
+    await installer(db, "2026-11-09");
     const premiere = db.tables.exercices_seance.find((e: any) => e.exercice_id === "gv-0025");
     const occurrences = db.tables.exercices_seance.filter((e: any) => e.exercice_id === "gv-0025").length;
     const r = await remplacerExercice(db, USER, premiere.id, "gv-0308", "programme");
@@ -213,83 +382,37 @@ describe("equivalents / remplacerExercice", () => {
     expect(premiere.substitut_de).toBe("gv-0025");
     expect(premiere.kcal).toBe(kcalPour(4.5, 80, premiere.duree_s));
   });
-});
 
-describe("plusieurs séances le même jour", () => {
-  const doubleLundi = { ...PARAMETRES_SPORT_DEFAUT, poids_kg: 80, jours_boxe: [1] }; // lundi : salle + boxe
-
-  it("planSemaine place salle et boxe le même jour, sans avertissement", () => {
-    const plan = planSemaine(doubleLundi);
-    expect(plan.jours[1].map((s) => s.genre)).toEqual(["salle", "boxe"]);
-    expect(plan.doubles).toEqual([1]);
-    expect(plan.nb_salle).toBe(4);
-    expect(plan.nb_boxe).toBe(1);
-    expect(plan.avertissements).toEqual([]);
+  it("tous les classiques existent dans le référentiel, aucun n'est classé farfelu ; les équivalents les mettent en tête", async () => {
+    const connus = new Set(refs.map((e) => e.nom));
+    expect(
+      Object.values(CLASSIQUES)
+        .flat()
+        .filter((n) => !connus.has(n)),
+    ).toEqual([]);
+    expect(simplicite("Barbell Bench Press")).toBe("classique");
+    expect(simplicite("Dumbbell Fly On Exercise Ball")).toBe("farfelu");
+    expect(simplicite("Lever Kneeling Leg Curl")).toBe("farfelu");
+    const eq = await equivalents(base(), idDe("Barbell Prone Incline Curl"), PARAMETRES_SPORT_DEFAUT.materiel);
+    expect(simplicite(eq[0].nom)).toBe("classique");
+    expect(eq.slice(0, 3).filter((e) => simplicite(e.nom) === "farfelu")).toEqual([]);
   });
 
-  it("planSemaine signale un rythme sans assez de jours cochés", () => {
-    const plan = planSemaine({ ...PARAMETRES_SPORT_DEFAUT, jours_salle: [1, 3] });
-    expect(plan.nb_salle).toBe(2);
-    expect(plan.avertissements[0]).toMatch(/2 jour/);
-  });
-
-  it("le générateur crée deux séances ce jour-là (la boxe n'est plus ignorée)", async () => {
-    const db = base();
-    const r = await genererProgramme(db, USER, doubleLundi, "2026-11-09");
-    expect(r.nb_seances).toBe(60);
-    expect(r.avertissements).toEqual([]);
-    const lundi = db.tables.seances.filter((s: any) => s.jour === "2026-11-09");
-    expect(lundi.map((s: any) => s.type).sort()).toEqual(["boxe", "upper"]);
-  });
-
-  it("seancesDuJour rend les deux, salle d'abord ; seance_du_jour aussi, sans erreur", async () => {
-    const db = base();
-    await genererProgramme(db, USER, doubleLundi, "2026-11-09");
-    const ss = await seancesDuJour(db, USER, "2026-11-09");
-    expect(ss.map((s) => s.type)).toEqual(["upper", "boxe"]);
-    const out = await executer("seance_du_jour", { jour: "2026-11-09" }, { db, userId: USER });
-    expect(out.seances).toHaveLength(2);
-    expect(out.seance?.type).toBe("upper");
-  });
-
-  it("trierSeancesDuJour met la boxe après la salle", () => {
-    const t = trierSeancesDuJour([
-      { type: "boxe", created_at: "2026-11-09T08:00:00Z" },
-      { type: "lower", created_at: "2026-11-09T09:00:00Z" },
-    ]);
-    expect(t.map((s) => s.type)).toEqual(["lower", "boxe"]);
+  it("noms d'usage en anglais : ceux qu'on entend en salle", () => {
+    expect(nomUsuel("Barbell Bench Press")).toBe("Barbell Bench Press");
+    expect(nomUsuel("Sled 45° Leg Press")).toBe("Leg Press");
+    expect(nomUsuel("Barbell Romanian Deadlift")).toBe("Romanian Deadlift");
+    expect(nomUsuel("Cable Pulldown (Pro Lat Bar)")).toBe("Lat Pulldown");
+    expect(nomUsuel("Smith Bench Press")).toBe("Smith Machine Bench Press");
+    expect(nomUsuel("Lever Seated Fly")).toBe("Pec Deck");
+    // Hors table : le jargon du référentiel est seulement nettoyé.
+    expect(nomUsuel("Lever Kneeling Leg Curl")).toBe("Machine Kneeling Leg Curl");
+    expect(nomUsuel("Smith Deadlift")).toBe("Smith Machine Deadlift");
   });
 });
 
-describe("phasesProgramme", () => {
-  it("hypertrophie : bloc 1 hypertrophie, bloc 2 force, bloc 3 mixte, décharge toutes les 4 semaines", () => {
-    const ph = phasesProgramme({ objectif: "hypertrophie", semaines: 12 });
-    expect(ph.map((p) => p.focus)).toEqual([
-      "hypertrophie",
-      "hypertrophie",
-      "hypertrophie",
-      "deload",
-      "force",
-      "force",
-      "force",
-      "deload",
-      "mixte",
-      "mixte",
-      "mixte",
-      "deload",
-    ]);
-  });
-  it("concorde avec le focus des séances générées", async () => {
-    const db = base();
-    await genererProgramme(db, USER, { ...PARAMETRES_SPORT_DEFAUT, poids_kg: 80, objectif: "force", semaines: 8 }, "2026-11-09");
-    const ph = phasesProgramme({ objectif: "force", semaines: 8 });
-    for (const s of db.tables.seances.filter((x: any) => x.type !== "boxe")) expect(s.focus).toBe(ph[s.semaine - 1].focus);
-  });
-});
-
-describe("onboarding → paramètres", () => {
-  it("traduit les réponses en paramètres du générateur (salle seule, sans boxe)", async () => {
-    const { appliquerProfil } = await import("../src/sport");
+describe("onboarding → réglages", () => {
+  it("traduit les réponses en réglages (salle seule, sans boxe)", () => {
     const p = appliquerProfil(PARAMETRES_SPORT_DEFAUT, {
       seances_semaine: 4,
       jours: [5, 1, 3, 6],
@@ -314,23 +437,33 @@ describe("onboarding → paramètres", () => {
     expect(p.poids_kg).toBe(78.5);
   });
 
-  it("calcule les cibles kcal et protéines (Mifflin-St Jeor, objectif de poids)", async () => {
-    const { ciblesDepuisProfil, poidsCibleParDefaut } = await import("../src/sport");
+  it("calcule les cibles kcal et protéines (Mifflin-St Jeor, objectif de poids)", () => {
     expect(ciblesDepuisProfil({ sexe: "homme", age: 31 })).toBeNull();
     const profil = { sexe: "homme", age: 31, taille_cm: 178, poids_kg: 78.5, activite: "actif", objectifs: ["force", "masse"], duree_min: 75 } as const;
     expect(poidsCibleParDefaut(profil)).toBe(81.5);
-    const c = ciblesDepuisProfil({ ...profil, objectifs: [...profil.objectifs] });
     // BMR = 785 + 1112,5 − 155 + 5 = 1747,5 ; × 1,45 = 2533,9 ; × 1,08 (prise) = 2736,6
-    expect(c).toEqual({ kcal_repos: 2740, kcal_seance: 3160, proteines_g: 163 });
+    expect(ciblesDepuisProfil({ ...profil, objectifs: [...profil.objectifs] })).toEqual({ kcal_repos: 2740, kcal_seance: 3160, proteines_g: 163 });
   });
 
-  it("regler_sport fusionne le profil, recalcule le programme et la nutrition si demandé", async () => {
-    const db = base();
-    await executer("regler_sport", { profil: { seances_semaine: 3, jours: [1, 3, 5] }, onboarding: { etape: 6 } }, { db, userId: USER });
+  it("à poids égal, costaud et rond n'ont pas les mêmes cibles (masse maigre)", () => {
+    const commun = { sexe: "homme" as const, age: 30, taille_cm: 180, poids_kg: 95, activite: "actif" as const, objectifs: ["sante" as const] };
+    const costaud = ciblesDepuisProfil({ ...commun, morpho: "costaud" })!;
+    const rond = ciblesDepuisProfil({ ...commun, morpho: "rond" })!;
+    expect(masseMaigre({ ...commun, morpho: "costaud" })).toBe(76);
+    expect(masseMaigre({ ...commun, morpho: "rond" })).toBe(66.5);
+    expect(costaud.kcal_repos).toBeGreaterThan(rond.kcal_repos + 100);
+    expect(costaud.proteines_g).toBe(182);
+    expect(rond.proteines_g).toBe(160);
+    expect(ciblesDepuisProfil(commun)!.proteines_g).toBe(190);
+  });
+
+  it("regler_sport fusionne le profil et règle la nutrition si demandé", async () => {
+    const db = base({ profils: [{ id: USER, reglages: {} }] });
+    await executer("regler_sport", { profil: { seances_semaine: 3, jours: [1, 3, 5] }, onboarding: { etape: 6 } }, ctx(db));
     const r = await executer(
       "regler_sport",
       { profil: { sexe: "homme", age: 31, taille_cm: 178, poids_kg: 78.5, activite: "actif", objectifs: ["force"], nutrition: "ia" } },
-      { db, userId: USER },
+      ctx(db),
     );
     expect(r.profil?.jours).toEqual([1, 3, 5]); // conservé
     expect(r.rythme).toEqual({ salle: 3, boxe: 0 });
@@ -343,18 +476,9 @@ describe("onboarding → paramètres", () => {
 });
 
 describe("séance en direct (workflow Home → séance)", () => {
-  // « Aujourd'hui » = lun. 9 nov. 2026 (jour des séances testées) : une séance ne se démarre que le jour J.
-  beforeEach(() => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date("2026-11-09T10:00:00Z"));
-  });
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
   const seanceDuLundi = async () => {
     const db = base();
-    await genererProgramme(db, USER, { ...PARAMETRES_SPORT_DEFAUT, poids_kg: 80 }, "2026-11-09");
+    await installer(db, "2026-11-09");
     const s = db.tables.seances.find((x: any) => x.jour === "2026-11-09" && x.type !== "boxe");
     const exos = db.tables.exercices_seance.filter((e: any) => e.seance_id === s.id).sort((a: any, b: any) => a.ordre - b.ordre);
     return { db, s, exos };
@@ -370,28 +494,23 @@ describe("séance en direct (workflow Home → séance)", () => {
   });
 
   it("démarrer lance le chrono sans rien cocher ; pause puis reprise cumulent le temps de pause", async () => {
-    vi.useFakeTimers();
-    try {
-      const { db, s, exos } = await seanceDuLundi();
-      vi.setSystemTime(new Date("2026-11-09T18:00:00Z"));
-      const r = await demarrerSeance(db, USER, s.id);
-      expect(r.etat).toBe("en_cours");
-      expect(s.debut_le).toBe("2026-11-09T18:00:00.000Z");
-      expect(exos.every((e: any) => !e.fait)).toBe(true);
-      expect(exerciceEnCours(exos, s.etat)?.id).toBe(exos[0].id);
-      vi.setSystemTime(new Date("2026-11-09T18:10:00Z"));
-      expect((await chronoSeance(db, USER, s.id, "pause")).en_pause).toBe(true);
-      vi.setSystemTime(new Date("2026-11-09T18:15:00Z"));
-      const rep = await chronoSeance(db, USER, s.id, "reprendre");
-      expect(rep.en_pause).toBe(false);
-      expect(s.pause_cumul_s).toBe(300);
-      expect(rep.chrono_s).toBe(600);
-      // redémarrer ne remet pas le chrono à zéro
-      await demarrerSeance(db, USER, s.id);
-      expect(s.debut_le).toBe("2026-11-09T18:00:00.000Z");
-    } finally {
-      vi.useRealTimers();
-    }
+    const { db, s, exos } = await seanceDuLundi();
+    vi.setSystemTime(new Date("2026-11-09T18:00:00Z"));
+    const r = await demarrerSeance(db, USER, s.id);
+    expect(r.etat).toBe("en_cours");
+    expect(s.debut_le).toBe("2026-11-09T18:00:00.000Z");
+    expect(exos.every((e: any) => !e.fait)).toBe(true);
+    expect(exerciceEnCours(exos, s.etat)?.id).toBe(exos[0].id);
+    vi.setSystemTime(new Date("2026-11-09T18:10:00Z"));
+    expect((await chronoSeance(db, USER, s.id, "pause")).en_pause).toBe(true);
+    vi.setSystemTime(new Date("2026-11-09T18:15:00Z"));
+    const rep = await chronoSeance(db, USER, s.id, "reprendre");
+    expect(rep.en_pause).toBe(false);
+    expect(s.pause_cumul_s).toBe(300);
+    expect(rep.chrono_s).toBe(600);
+    // redémarrer ne remet pas le chrono à zéro
+    await demarrerSeance(db, USER, s.id);
+    expect(s.debut_le).toBe("2026-11-09T18:00:00.000Z");
   });
 
   it("valider_serie empile les séries ; la dernière coche l'exercice et crédite ses kcal", async () => {
@@ -420,8 +539,7 @@ describe("séance en direct (workflow Home → séance)", () => {
     const r = await terminerSeance(db, USER, s.id, 4, undefined, [rate.id]);
     expect(rate.fait).toBe(false);
     expect(rate.realise.rate).toBe(true);
-    const total = exos.filter((e: any) => e.id !== rate.id).reduce((a: number, e: any) => a + e.kcal, 0);
-    expect(r.kcal).toBe(total);
+    expect(r.kcal).toBe(exos.filter((e: any) => e.id !== rate.id).reduce((a: number, e: any) => a + e.kcal, 0));
     expect(r.rates).toHaveLength(1);
     const cible = r.rates[0].reprogramme!;
     expect(cible.jour > s.jour).toBe(true);
@@ -465,25 +583,16 @@ describe("séance en direct (workflow Home → séance)", () => {
 
   it("les outils passent par executer (agent et app : même règle)", async () => {
     const { db, s, exos } = await seanceDuLundi();
-    const ctx = { db, userId: USER };
-    await executer("demarrer_seance", { seance_id: s.id }, ctx);
-    await executer("valider_serie", { exercice_seance_id: exos[0].id }, ctx);
+    await executer("demarrer_seance", { seance_id: s.id }, ctx(db));
+    await executer("valider_serie", { exercice_seance_id: exos[0].id }, ctx(db));
     expect(seriesFaites(exos[0])).toBe(1);
-    const r = await executer("terminer_seance", { seance_id: s.id, rates: [] }, ctx);
+    const r = await executer("terminer_seance", { seance_id: s.id, rates: [] }, ctx(db));
     expect(r.rates).toEqual([]);
     expect(s.etat).toBe("faite");
   });
 });
 
 describe("jour J : une séance ne se démarre que le jour prévu", () => {
-  beforeEach(() => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date("2026-11-11T10:00:00Z")); // mer. 11 nov.
-  });
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
   it("peutDemarrer : jour J, ou déjà en cours / faite", () => {
     expect(peutDemarrer({ jour: "2026-11-11", etat: "prevue" }, "2026-11-11")).toBe(true);
     expect(peutDemarrer({ jour: "2026-11-12", etat: "prevue" }, "2026-11-11")).toBe(false);
@@ -493,7 +602,8 @@ describe("jour J : une séance ne se démarre que le jour prévu", () => {
 
   it("démarrer, cocher, valider une série ou terminer une séance d'un autre jour est refusé (rien n'est écrit)", async () => {
     const db = base();
-    await genererProgramme(db, USER, { ...PARAMETRES_SPORT_DEFAUT, poids_kg: 80 }, "2026-11-09");
+    await installer(db, "2026-11-09");
+    vi.setSystemTime(new Date("2026-11-12T10:00:00Z")); // jeudi
     for (const jour of ["2026-11-09", "2026-11-13"]) {
       const s = db.tables.seances.find((x: any) => x.jour === jour && x.type !== "boxe");
       const e = db.tables.exercices_seance.find((x: any) => x.seance_id === s.id);
@@ -506,87 +616,48 @@ describe("jour J : une séance ne se démarre que le jour prévu", () => {
       expect(e.realise).toBeNull();
     }
     // Le jour J, ça passe.
-    const auj = db.tables.seances.find((x: any) => x.jour === "2026-11-11" && x.type !== "boxe");
-    if (auj) expect((await demarrerSeance(db, USER, auj.id)).etat).toBe("en_cours");
+    const auj = db.tables.seances.find((x: any) => x.jour === "2026-11-12" && x.type !== "boxe");
+    expect((await demarrerSeance(db, USER, auj.id)).etat).toBe("en_cours");
   });
 });
 
-describe("parcours « Nouveau programme » (onglet Programme)", () => {
-  it("traduit les réponses en paramètres sans toucher au profil (niveau, matériel)", () => {
-    const base = ParametresSport.parse({ niveau: "advanced", materiel: ["dumbbell", "body weight"], rythme: { salle: 4, boxe: 1 } });
-    const p = parametresDepuisReponses(base, { objectif: "force", semaines: 12, jours: [4, 1, 0, 2, 1], duree_min: 75 });
-    expect(p.objectif).toBe("force");
-    expect(p.semaines).toBe(12);
-    expect(p.jours_salle).toEqual([0, 1, 2, 4]);
-    expect(p.rythme).toEqual({ salle: 4, boxe: 0 });
-    expect(p.duree_min).toBe(75);
-    expect(p.niveau).toBe("advanced");
-    expect(p.materiel).toEqual(["dumbbell", "body weight"]);
-  });
-
-  it("pré-remplit « Modifier » depuis les paramètres, aller-retour stable", () => {
-    const base = ParametresSport.parse({ objectif: "hypertrophie", semaines: 8, jours_salle: [1, 2, 4, 5], rythme: { salle: 3, boxe: 0 }, duree_min: 60 });
-    const r = reponsesDepuisParametres(base);
-    expect(r).toEqual({ preference_materiel: "mix", objectif: "masse", semaines: 8, jours: [1, 2, 4], duree_min: 60, perso: [] });
-    const p = parametresDepuisReponses(base, r);
-    expect(reponsesDepuisParametres(p)).toEqual(r);
-  });
-
-  it("regroupe les semaines par phase en plages", () => {
-    const phases = phasesProgramme({ objectif: "hypertrophie", semaines: 12 });
-    const g = plagesPhases(phases);
-    expect(g.map((x) => x.focus)).toEqual(["hypertrophie", "deload", "force", "mixte"]);
-    expect(g.find((x) => x.focus === "deload")!.plages).toBe("S4 · S8 · S12");
-    expect(g[0].plages).toBe("S1–3");
-  });
-});
-
-describe("Mes séances (modèles) et modifier le programme", () => {
-  // « Aujourd'hui » = mer. 11 nov. 2026, programme démarré le lun. 9 nov.
-  beforeEach(() => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date("2026-11-11T10:00:00Z"));
-  });
-  afterEach(() => {
-    vi.useRealTimers();
-  });
+describe("Mes séances (séances perso) et modifier le programme", () => {
+  // Programme Push / Pull / Legs lun. mer. ven. démarré lun. 9 nov. ; « aujourd'hui » = mer. 11 nov.
   const avecProgramme = async () => {
-    const db = fausseDb({
-      exercices_ref: refs,
-      programmes: [],
-      seances: [],
-      exercices_seance: [],
-      pesees: [],
-      profils: [{ id: USER, reglages: {} }],
-      modeles_seance: [],
-      modeles_seance_exercices: [],
-    });
-    const params = { ...PARAMETRES_SPORT_DEFAUT, poids_kg: 80, rythme: { salle: 3, boxe: 0 }, jours_salle: [1, 3, 5], jours_boxe: [] };
-    await executer("regler_sport", params, { db, userId: USER });
-    await genererProgramme(db, USER, params, "2026-11-09");
+    const db = base();
+    await installer(db, "2026-11-09", { jours: { 1: "Push", 3: "Pull", 5: "Legs" }, boxe: null });
+    vi.setSystemTime(new Date("2026-11-11T10:00:00Z"));
     return db;
   };
   const exosRef = () => refs.filter((r) => r.equipement === "dumbbell").slice(0, 3);
 
-  it("crée une séance perso (exercices dans l'ordre, durée estimée) et la relit", async () => {
-    const db = await avecProgramme();
+  it("crée une séance perso (exercices dans l'ordre, durée estimée) et la relit ; sans exercice, seulement boxe / cardio / HIIT", async () => {
+    const db = base();
     const [a, b] = exosRef();
-    const r = await creerModeleSeance(db, USER, {
-      nom: "Bras du jeudi",
-      type: "upper",
-      exercices: [
-        { exercice_id: a.id, series: 4, reps: "10", repos_s: 60 },
-        { exercice_id: b.id, series: 3, reps: "12", repos_s: 60, charge_kg: 12 },
-      ],
-    });
+    const r = await executer(
+      "creer_seance_perso",
+      {
+        nom: "Bras du jeudi",
+        type: "upper",
+        exercices: [
+          { exercice_id: a.id, series: 4, reps: "10", repos_s: 60 },
+          { exercice_id: b.id, series: 3, reps: "12", repos_s: 60, charge_kg: 12 },
+        ],
+      },
+      ctx(db),
+    );
     expect(r.duree_min).toBeGreaterThan(10);
     const m = (await chargerModeles(db, USER))[r.id];
     expect(m.nom).toBe("Bras du jeudi");
     expect(m.exercices.map((x) => x.exercice_id)).toEqual([a.id, b.id]);
     expect(m.exercices[1].charge_kg).toBe(12);
+    await expect(creerModeleSeance(db, USER, { nom: "Vide", type: "upper", exercices: [] })).rejects.toThrow(/au moins un exercice/);
+    expect((await creerModeleSeance(db, USER, { nom: "Footing", type: "cardio", exercices: [] })).nb_exercices).toBe(0);
+    const liste = await executer("lister_seances_perso", {}, ctx(db));
+    expect(liste.map((x) => x.nom)).toEqual(["Bras du jeudi", "Footing"]);
   });
 
-  it("chaque jeudi à partir d'aujourd'hui : remplace les séances à venir ce jour-là, garde le passé, allège en décharge", async () => {
+  it("chaque jeudi à partir d'aujourd'hui : elle entre dans la semaine type, les autres jours et le passé ne bougent pas", async () => {
     const db = await avecProgramme();
     const [a, b] = exosRef();
     const { id } = await creerModeleSeance(db, USER, {
@@ -598,21 +669,28 @@ describe("Mes séances (modèles) et modifier le programme", () => {
       ],
     });
     const lundi = db.tables.seances.find((s: any) => s.jour === "2026-11-09");
-    await planifierModeleSeance(db, USER, { modele_id: id, jour_semaine: 4 });
-    const jeudis = db.tables.seances.filter((s: any) => new Date(s.jour + "T12:00:00Z").getUTCDay() === 4);
+    const r = await planifierModeleSeance(db, USER, { modele_id: id, jour_semaine: 4 });
+    expect(r).toMatchObject({ mode: "chaque_semaine", jour_semaine: 4 });
+    const jeudis = db.tables.seances.filter((s: any) => jourSemaine(s.jour) === 4);
     expect(jeudis.length).toBe(12);
     expect(jeudis.every((s: any) => s.modele_id === id && s.titre === "Bras")).toBe(true);
-    const s4 = jeudis.find((s: any) => s.semaine === 4);
-    const exos4 = db.tables.exercices_seance.filter((e: any) => e.seance_id === s4.id);
-    expect(exos4.map((e: any) => e.series)).toEqual([3, 2]);
+    expect(db.tables.exercices_seance.filter((e: any) => e.seance_id === jeudis[3].id).map((e: any) => e.series)).toEqual([4, 3]);
     expect(db.tables.seances.find((s: any) => s.id === lundi.id)).toBeDefined();
-    // Les lundis / mercredis / vendredis générés restent.
+    expect(db.tables.seances.filter((s: any) => s.jour >= "2026-11-11" && [1, 3, 5].includes(jourSemaine(s.jour))).length).toBe(35);
+    expect((await parametresSport(db, USER)).jours_salle).toEqual([1, 3, 4, 5]);
+    // Un autre modèle le même jour prend sa place ; la boxe, elle, s'ajoute.
+    const { id: autre } = await creerModeleSeance(db, USER, { nom: "Bras bis", exercices: [{ exercice_id: a.id, series: 3, reps: "10", repos_s: 60 }] });
+    await planifierModeleSeance(db, USER, { modele_id: autre, jour_semaine: 4 });
+    await planifierModeleSeance(db, USER, { modele_id: await creerBoxe(db), jour_semaine: 4 });
     expect(
-      db.tables.seances.filter((s: any) => s.jour >= "2026-11-11" && [1, 3, 5].includes(new Date(s.jour + "T12:00:00Z").getUTCDay())).length,
-    ).toBeGreaterThan(30);
+      db.tables.seances
+        .filter((s: any) => s.jour === "2026-11-12")
+        .map((s: any) => s.titre)
+        .sort(),
+    ).toEqual(["Boxe", "Bras bis"]);
   });
 
-  it("une seule fois à une date : remplace la séance de salle prévue ce jour-là", async () => {
+  it("une seule fois à une date : remplace la séance de salle prévue ce jour-là ; marche aussi sans programme", async () => {
     const db = await avecProgramme();
     const [a] = exosRef();
     const { id } = await creerModeleSeance(db, USER, { nom: "Express", exercices: [{ exercice_id: a.id, series: 3, reps: "15", repos_s: 45 }] });
@@ -622,19 +700,39 @@ describe("Mes séances (modèles) et modifier le programme", () => {
     expect(ceJour).toHaveLength(1);
     expect(ceJour[0].modele_id).toBe(id);
     await expect(planifierModeleSeance(db, USER, { modele_id: id, date: "2026-11-10" })).rejects.toThrow(/passé/);
+    // Sans programme : la séance est posée ce jour-là, hors programme, prête à démarrer.
+    const libre = base();
+    const push = await creerSeance(libre, "Push");
+    const pose = await executer("planifier_seance_perso", { modele_id: push, date: "2026-11-11" }, ctx(libre));
+    const se = libre.tables.seances.find((s: any) => s.id === pose.seance_id);
+    expect(se).toMatchObject({ jour: "2026-11-11", titre: "Push", programme_id: null });
+    expect((await demarrerSeance(libre, USER, se.id)).etat).toBe("en_cours");
+    await expect(planifierModeleSeance(libre, USER, { modele_id: push, jour_semaine: 2 })).rejects.toThrow(/Pas de programme actif/);
   });
 
-  it("modifier le programme : nouveaux jours et durée à partir d'une date, même programme, faites intactes, fin recalculée", async () => {
+  it("modifier le programme : nouvelle semaine type et durée à partir d'une date, même programme, faites intactes, fin recalculée", async () => {
     const db = await avecProgramme();
     const prog = db.tables.programmes.find((p: any) => p.actif);
     const lundi = db.tables.seances.find((s: any) => s.jour === "2026-11-09");
     lundi.etat = "faite";
-    const r = await modifierProgramme(db, USER, { jours_salle: [2, 4], duree_min: 45, semaines: 8, a_partir_de: "2026-11-16" });
-    expect(r.programme_id).toBe(prog.id);
-    expect(r.depuis).toBe("2026-11-16");
-    expect(prog.fin).toBe("2027-01-03");
+    const [push, pull] = Object.values(await chargerModeles(db, USER));
+    const r = await executer(
+      "modifier_programme",
+      {
+        nom: "Deux jours",
+        semaines: 8,
+        a_partir_de: "2026-11-16",
+        seances: [
+          { jour: 2, modele_id: push.id },
+          { jour: 4, modele_id: pull.id },
+        ],
+      },
+      ctx(db),
+    );
+    expect(r).toMatchObject({ programme_id: prog.id, nom: "Deux jours", depuis: "2026-11-16", fin: "2027-01-03" });
+    expect(prog).toMatchObject({ nom: "Deux jours", fin: "2027-01-03" });
     const apres = db.tables.seances.filter((s: any) => s.jour >= "2026-11-16");
-    expect(new Set(apres.map((s: any) => new Date(s.jour + "T12:00:00Z").getUTCDay()))).toEqual(new Set([2, 4]));
+    expect(new Set(apres.map((s: any) => jourSemaine(s.jour)))).toEqual(new Set([2, 4]));
     expect(apres.every((s: any) => s.programme_id === prog.id && s.jour <= "2027-01-03")).toBe(true);
     // Avant le 16 : inchangé (dont la séance faite) ; la semaine 2 garde son numéro.
     expect(db.tables.seances.find((s: any) => s.id === lundi.id).etat).toBe("faite");
@@ -643,7 +741,7 @@ describe("Mes séances (modèles) et modifier le programme", () => {
     expect((await modifierProgramme(db, USER, { a_partir_de: "2026-11-01" })).depuis).toBe("2026-11-11");
   });
 
-  it("modifier une séance perso met à jour ses séances à venir ; la supprimer rend ses jours au générateur", async () => {
+  it("modifier une séance perso met à jour ses séances à venir ; la supprimer la sort du programme, qui s'arrête s'il n'en reste aucune", async () => {
     const db = await avecProgramme();
     const [a, b, c] = exosRef();
     const { id } = await creerModeleSeance(db, USER, { nom: "Bras", exercices: [{ exercice_id: a.id, series: 3, reps: "10", repos_s: 60 }] });
@@ -660,322 +758,57 @@ describe("Mes séances (modèles) et modifier le programme", () => {
     expect(jeudi.titre).toBe("Bras v2");
     expect(db.tables.exercices_seance.filter((e: any) => e.seance_id === jeudi.id).map((e: any) => e.exercice_id)).toEqual([b.id, c.id]);
     await supprimerModeleSeance(db, USER, id);
-    const jeudis = db.tables.seances.filter((s: any) => s.jour >= "2026-11-12" && new Date(s.jour + "T12:00:00Z").getUTCDay() === 4);
-    expect(jeudis.length).toBeGreaterThan(0);
-    expect(jeudis.every((s: any) => s.modele_id === null)).toBe(true);
+    expect(db.tables.seances.filter((s: any) => s.jour >= "2026-11-12" && jourSemaine(s.jour) === 4)).toEqual([]);
+    expect(db.tables.seances.filter((s: any) => s.jour >= "2026-11-12").length).toBe(34);
+    expect(db.tables.programmes[0].actif).toBe(true);
+    for (const m of Object.values(await chargerModeles(db, USER))) await executer("supprimer_seance_perso", { id: m.id }, ctx(db));
+    expect(db.tables.programmes[0].actif).toBe(false);
+    expect(db.tables.seances.filter((s: any) => s.jour >= "2026-11-11")).toEqual([]);
+  });
+
+  it("favori : une séance devient une séance perso, une seule fois ; annuler : seulement hors programme et pas commencée", async () => {
+    const db = await avecProgramme();
+    const duProgramme = db.tables.seances.find((s: any) => s.jour === "2026-11-11");
+    // Elle vient déjà d'une séance perso : on rend celle-ci.
+    expect(await executer("enregistrer_seance_favorite", { seance_id: duProgramme.id }, ctx(db))).toMatchObject({ nom: "Pull", deja: true });
+    // Une séance sans modèle (ancien programme) devient une nouvelle séance perso.
+    duProgramme.modele_id = null;
+    const f = await executer("enregistrer_seance_favorite", { seance_id: duProgramme.id, nom: "Mon Pull" }, ctx(db));
+    expect(f).toMatchObject({ nom: "Mon Pull", nb_exercices: 3, deja: false });
+    expect((await chargerModeles(db, USER))[f.modele_id].exercices.map((e) => e.exercice_id)).toEqual(SEANCES.Pull.exercices.map(idDe));
+    expect(duProgramme.modele_id).toBe(f.modele_id);
+    await expect(executer("annuler_seance", { seance_id: duProgramme.id }, ctx(db))).rejects.toThrow(/programme/);
+    // Hors programme : une séance posée une seule fois s'annule tant qu'elle n'est pas commencée.
+    const libre = base();
+    const pose = await planifierModeleSeance(libre, USER, { modele_id: await creerSeance(libre, "Push"), date: "2026-11-14" });
+    expect(await executer("annuler_seance", { seance_id: pose.seance_id! }, ctx(libre))).toEqual({ seance_id: pose.seance_id, supprime: true });
+    expect(libre.tables.seances).toHaveLength(0);
+    expect(libre.tables.exercices_seance).toHaveLength(0);
   });
 });
 
 describe("remise à zéro Sport (temporaire)", () => {
   it("supprime programmes, séances, séances perso et réglages Sport ; garde les pesées et la nutrition", async () => {
-    const db = fausseDb({
-      exercices_ref: refs,
-      programmes: [],
-      seances: [],
-      exercices_seance: [],
+    const db = base({
       pesees: [{ id: "p1", user_id: USER, jour: "2026-11-01", poids_kg: 80 }],
       profils: [{ id: USER, reglages: { nutrition: { cible_kcal: 2500 } } }],
-      modeles_seance: [],
-      modeles_seance_exercices: [],
     });
-    await executer("regler_sport", { ...PARAMETRES_SPORT_DEFAUT, poids_kg: 80 }, { db, userId: USER });
-    await genererProgramme(db, USER, { ...PARAMETRES_SPORT_DEFAUT, poids_kg: 80 }, "2026-11-09");
-    await creerModeleSeance(db, USER, { nom: "Test", exercices: [{ exercice_id: refs[0].id, series: 3, reps: "10", repos_s: 60 }] });
+    await installer(db, "2026-11-09");
     const r = await reinitialiserSport(db, USER);
     expect(r.supprime.programmes).toBe(1);
-    expect(r.supprime.seances).toBeGreaterThan(0);
-    expect(r.supprime.seances_perso).toBe(1);
+    expect(r.supprime.seances).toBe(60);
+    expect(r.supprime.seances_perso).toBe(5);
     for (const t of ["programmes", "seances", "exercices_seance", "modeles_seance", "modeles_seance_exercices"]) expect(db.tables[t]).toHaveLength(0);
     expect(db.tables.profils[0].reglages).toEqual({ nutrition: { cible_kcal: 2500 } });
     expect(db.tables.pesees).toHaveLength(1);
   });
 });
 
-describe("un programme commence un jour de séance", () => {
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-  const params = { ...PARAMETRES_SPORT_DEFAUT, poids_kg: 80, rythme: { salle: 2, boxe: 0 }, jours_salle: [1, 4], jours_boxe: [] };
-
-  it("premierJourSeance / joursDeSeance", () => {
-    const p = ParametresSport.parse(params);
-    expect(joursDeSeance(p)).toEqual([1, 4]);
-    expect(premierJourSeance(p, "2026-11-14")).toBe("2026-11-16"); // samedi → lundi
-    expect(premierJourSeance(p, "2026-11-12")).toBe("2026-11-12"); // jeudi = jour de séance
-    expect(
-      joursDeSeance(
-        ParametresSport.parse({ ...params, rythme: { salle: 3, boxe: 0 }, seances_perso: [{ jour: 6, modele_id: "11111111-1111-4111-8111-111111111111" }] }),
-      ),
-    ).toEqual([1, 4, 6]);
-  });
-
-  it("samedi « aujourd'hui » sans séance le samedi : le programme démarre lundi, rien n'est posé samedi", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date("2026-11-14T10:00:00Z")); // samedi
-    const db = base();
-    const r = await genererProgramme(db, USER, params, "2026-11-14");
-    expect(r.debut).toBe("2026-11-16");
-    expect(db.tables.programmes[0].debut).toBe("2026-11-16");
-    expect(db.tables.seances.find((s: any) => s.jour < "2026-11-16")).toBeUndefined();
-    expect(db.tables.seances.find((s: any) => s.jour === "2026-11-16")).toBeDefined();
-  });
-
-  it("aujourd'hui est un jour de séance : elle est là et se démarre", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date("2026-11-12T10:00:00Z")); // jeudi
-    const db = base();
-    await genererProgramme(db, USER, params, "2026-11-12");
-    const duJour = db.tables.seances.find((s: any) => s.jour === "2026-11-12");
-    expect((await demarrerSeance(db, USER, duJour.id)).etat).toBe("en_cours");
-  });
-});
-
-describe("matériel préféré, morphologie, douleurs", () => {
-  const generer = async (profil: NonNullable<ParametresSport["profil"]>, objectif: ParametresSport["objectif"] = "hypertrophie") => {
-    const db = base();
-    await genererProgramme(
-      db,
-      USER,
-      { ...PARAMETRES_SPORT_DEFAUT, rythme: { salle: 4, boxe: 0 }, jours_boxe: [], objectif, poids_kg: 90, profil },
-      "2026-11-09",
-    );
-    const parId = new Map(exercicesRef().map((e) => [e.id, e]));
-    return db.tables.exercices_seance.map((e: any) => parId.get(e.exercice_id)!);
-  };
-  const part = (exos: any[], materiel: string[]) => exos.filter((e) => materiel.includes(e.equipement)).length / exos.length;
-
-  it("la préférence oriente le choix : plus de machines, de poulies ou de poids libres que le mix", async () => {
-    const mix = await generer({ preference_materiel: "mix" });
-    const machines = await generer({ preference_materiel: "machines" });
-    const poulies = await generer({ preference_materiel: "poulies" });
-    const libres = await generer({ preference_materiel: "poids_libres" });
-    const M = ["leverage machine", "smith machine", "sled machine"];
-    const L = ["barbell", "dumbbell", "ez barbell", "kettlebell", "weighted"];
-    expect(part(machines, M)).toBeGreaterThan(0.7);
-    expect(part(machines, M)).toBeGreaterThan(part(mix, M) + 0.3);
-    expect(part(poulies, ["cable"])).toBeGreaterThan(part(mix, ["cable"]) + 0.15);
-    expect(part(libres, L)).toBeGreaterThanOrEqual(part(mix, L));
-    // Une préférence n'impose jamais un exercice hors sujet : les jambes gardent un vrai composé (squat, presse, fente).
-    expect(poulies.some((e) => /squat|leg press|lunge/i.test(e.nom))).toBe(true);
-  });
-
-  it("profil rond : ni tractions, ni dips, ni sauts, ni course — tirage à la poulie et cardio sans impact", async () => {
-    const exos = await generer({ morpho: "rond" }, "perte_de_gras");
-    expect(exos.filter((e) => /pull-?up|chin-?up|dip|burpee|jump|running/i.test(e.nom) && e.equipement !== "leverage machine")).toEqual([]);
-    expect(exos.some((e) => /running/i.test(e.nom))).toBe(false);
-    expect(exos.some((e) => /pulldown/i.test(e.nom))).toBe(true);
-    expect(exos.some((e) => /bike|elliptical|walk/i.test(e.nom))).toBe(true);
-  });
-
-  it("douleurs : les mouvements à risque pour la zone sont écartés", async () => {
-    const genou = await generer({ douleurs: ["genou"] });
-    expect(genou.filter((e) => /lunge|jump|sissy|pistol|step-?up/i.test(e.nom))).toEqual([]);
-    const dos = await generer({ douleurs: ["dos"] });
-    expect(dos.filter((e) => /good morning|bent.?over|deadlift/i.test(e.nom))).toEqual([]);
-    expect(deconseille({ nom: "Barbell Bench Press", equipement: "barbell", partie_corps: "chest" }, { douleurs: ["genou"], morpho: "rond" })).toBe(false);
-  });
-
-  it("à poids égal, costaud et rond n'ont pas les mêmes cibles (masse maigre)", () => {
-    const commun = { sexe: "homme" as const, age: 30, taille_cm: 180, poids_kg: 95, activite: "actif" as const, objectifs: ["sante" as const] };
-    const costaud = ciblesDepuisProfil({ ...commun, morpho: "costaud" })!;
-    const rond = ciblesDepuisProfil({ ...commun, morpho: "rond" })!;
-    const sans = ciblesDepuisProfil(commun)!;
-    expect(masseMaigre({ ...commun, morpho: "costaud" })).toBe(76);
-    expect(masseMaigre({ ...commun, morpho: "rond" })).toBe(66.5);
-    expect(costaud.kcal_repos).toBeGreaterThan(rond.kcal_repos + 100);
-    expect(costaud.proteines_g).toBe(182);
-    expect(rond.proteines_g).toBe(160);
-    expect(sans.proteines_g).toBe(190);
-  });
-
-  it("le parcours « Nouveau programme » range matériel préféré et morphologie dans le profil", () => {
-    const depart = ParametresSport.parse({ profil: { niveau: "advanced", douleurs: ["epaule"] } });
-    const p = parametresDepuisReponses(depart, {
-      objectif: "masse",
-      semaines: 12,
-      jours: [1, 3, 5],
-      duree_min: 60,
-      perso: [],
-      preference_materiel: "poulies",
-      morpho: "costaud",
-    });
-    expect(p.profil).toMatchObject({ niveau: "advanced", douleurs: ["epaule"], preference_materiel: "poulies", morpho: "costaud" });
-    expect(reponsesDepuisParametres(p)).toMatchObject({ preference_materiel: "poulies", morpho: "costaud" });
-  });
-});
-
-describe("le découpage s'adapte au nombre de séances", () => {
-  const types = (n: number, jours: number[]) => {
-    const plan = planSemaine({ ...PARAMETRES_SPORT_DEFAUT, rythme: { salle: n, boxe: 0 }, jours_salle: jours, jours_boxe: [] });
-    return { titres: plan.jours.flat().map((x) => x.titre), plan };
-  };
-
-  it("2 jours : deux séances corps entier complémentaires, pas un haut / bas", () => {
-    const { titres, plan } = types(2, [1, 4]);
-    expect(titres).toEqual(["Full Body A", "Full Body B"]);
-    expect(plan.explication).toMatch(/2 fois par semaine/);
-  });
-
-  it("3 jours : corps entier A / B / A ; 4 jours : haut / bas deux fois", () => {
-    expect(types(3, [1, 3, 5]).titres).toEqual(["Full Body A", "Full Body B", "Full Body A"]);
-    expect(types(4, [1, 2, 4, 5]).titres).toEqual(["Upper A", "Lower A", "Upper B", "Lower B"]);
-  });
-
-  it("à 2 jours, pectoraux, dos et jambes sont travaillés dans les deux séances", async () => {
-    const db = base();
-    await genererProgramme(
-      db,
-      USER,
-      { ...PARAMETRES_SPORT_DEFAUT, rythme: { salle: 2, boxe: 0 }, jours_salle: [1, 4], jours_boxe: [], duree_min: 75, poids_kg: 80 },
-      "2026-11-09",
-    );
-    const parId = new Map(exercicesRef().map((e) => [e.id, e]));
-    const s1 = db.tables.seances.filter((s: any) => s.semaine === 1);
-    expect(s1).toHaveLength(2);
-    for (const se of s1) {
-      const parties = db.tables.exercices_seance.filter((e: any) => e.seance_id === se.id).map((e: any) => parId.get(e.exercice_id)!.partie_corps);
-      expect(parties).toEqual(expect.arrayContaining(["chest", "back", "upper legs"]));
-    }
-  });
-});
-
-describe("méthodes de référence", () => {
-  it("la méthode suit l'objectif et le niveau ; on peut en imposer une", () => {
-    expect(choisirMethode({ objectif: "force", niveau: "beginner" }).id).toBe("progression_lineaire");
-    expect(choisirMethode({ objectif: "force", niveau: "advanced" }).id).toBe("cinq_trois_un");
-    expect(choisirMethode({ objectif: "hypertrophie", niveau: "intermediate" }).id).toBe("double_progression");
-    expect(choisirMethode({ objectif: "perte_de_gras", niveau: "beginner" }).id).toBe("seche");
-    expect(choisirMethode({ objectif: "endurance", niveau: "beginner" }).id).toBe("endurance_musculaire");
-    expect(choisirMethode({ objectif: "hypertrophie", niveau: "beginner", methode: "cinq_trois_un" }).id).toBe("cinq_trois_un");
-    for (const m of Object.values(METHODES)) expect(m.sources.length, m.id).toBeGreaterThan(0);
-  });
-
-  const premiers = async (params: Partial<ParametresSport>) => {
-    const db = base();
-    const r = await genererProgramme(
-      db,
-      USER,
-      { ...PARAMETRES_SPORT_DEFAUT, rythme: { salle: 4, boxe: 0 }, jours_boxe: [], poids_kg: 80, ...params },
-      "2026-11-09",
-    );
-    const seance = (semaine: number) => db.tables.seances.filter((s: any) => s.semaine === semaine)[0];
-    const exos = (semaine: number) =>
-      db.tables.exercices_seance.filter((e: any) => e.seance_id === seance(semaine).id).sort((a: any, b: any) => a.ordre - b.ordre);
-    return { r, db, seance, exos };
-  };
-
-  it("5/3/1 : le mouvement principal suit la vague 5 → 3 → 5-3-1, puis décharge ; la consigne est dans la séance", async () => {
-    const { r, db, seance, exos } = await premiers({ objectif: "force", niveau: "intermediate" });
-    expect(r.methode).toBe("5/3/1");
-    expect(db.tables.programmes[0].rythme.methode).toBe("cinq_trois_un");
-    expect(exos(1)[0]).toMatchObject({ series: 3, reps: "5" });
-    expect(exos(2)[0]).toMatchObject({ series: 3, reps: "3" });
-    expect(exos(3)[0]).toMatchObject({ series: 3, reps: "5-3-1" });
-    expect(exos(4)[0]).toMatchObject({ series: 2 });
-    expect(exos(1)[1].reps).toBe("8-10");
-    expect(seance(2).notes).toMatch(/70, 80 puis 90 %/);
-    expect(seance(4).notes).toBeNull();
-  });
-
-  it("progression linéaire (force, débutant) : 3×5 sur les composés, toutes les semaines hors décharge", async () => {
-    const { r, exos } = await premiers({ objectif: "force", niveau: "beginner" });
-    expect(r.methode).toBe("Progression linéaire");
-    for (const s of [1, 2, 3]) expect(exos(s)[0]).toMatchObject({ series: 3, reps: "5" });
-  });
-
-  it("lister_methodes rend les méthodes, leurs sources et la recommandée pour le profil", async () => {
-    const db = base();
-    const r = await executer("lister_methodes", {}, { db, userId: USER });
-    expect(r.recommandee).toBe("double_progression");
-    expect(r.methodes.map((m) => m.id)).toContain("cinq_trois_un");
-    expect(r.methodes.every((m) => m.sources.every((x) => x.url.startsWith("https://")))).toBe(true);
-  });
-});
-
-describe("simple et efficace : des classiques, pas de farfelus", () => {
-  const nomsGeneres = async (params: Partial<ParametresSport>) => {
-    const db = base();
-    await genererProgramme(db, USER, { ...PARAMETRES_SPORT_DEFAUT, poids_kg: 82, ...params }, "2026-11-09");
-    const parId = new Map(exercicesRef().map((e) => [e.id, e]));
-    return db.tables.exercices_seance.map((e: any) => parId.get(e.exercice_id)!.nom as string);
-  };
-
-  it("tous les classiques existent dans le référentiel, et aucun n'est classé farfelu", () => {
-    const connus = new Set(exercicesRef().map((e) => e.nom));
-    expect(
-      Object.values(CLASSIQUES)
-        .flat()
-        .filter((n) => !connus.has(n)),
-    ).toEqual([]);
-    expect(simplicite("Barbell Bench Press")).toBe("classique");
-    expect(simplicite("Dumbbell Fly On Exercise Ball")).toBe("farfelu");
-    expect(simplicite("Barbell Prone Incline Curl")).toBe("farfelu");
-    expect(simplicite("Lever Kneeling Leg Curl")).toBe("farfelu");
-  });
-
-  it("en salle (4 ou 5 séances) : uniquement des classiques, développé couché et tirage en tête de séance", async () => {
-    for (const salle of [4, 5]) {
-      const tous = await nomsGeneres({ rythme: { salle, boxe: 0 }, jours_salle: [1, 2, 3, 4, 5].slice(0, salle), jours_boxe: [] });
-      expect([...new Set(tous.filter((n) => simplicite(n) !== "classique"))]).toEqual([]);
-      expect(tous).toContain("Barbell Bench Press");
-    }
-  });
-
-  it("bibliothèque actuelle : machines modernes disponibles, et choisies quand on préfère les machines", async () => {
-    const noms = new Set(exercicesRef().map((e) => e.nom));
-    for (const n of [
-      "Smith Bench Press",
-      "Smith Incline Bench Press",
-      "Sled Hack Squat",
-      "Sled 45° Leg Press",
-      "Lever Chest Press",
-      "Lever Seated Fly",
-      "Lever Seated Row",
-    ])
-      expect(noms.has(n)).toBe(true);
-    expect(exercicesRef().every((e) => e.source === "gym-visual" && e.gif_url && e.image_url && e.consignes.length > 0)).toBe(true);
-    const machines = await nomsGeneres({ rythme: { salle: 4, boxe: 0 }, jours_boxe: [], profil: { preference_materiel: "machines" } });
-    expect(machines).toEqual(expect.arrayContaining(["Smith Bench Press", "Sled Hack Squat", "Sled 45° Leg Press", "Lever Seated Row"]));
-  });
-
-  it("à la maison avec peu de matériel : jamais de farfelu", async () => {
-    const tous = await nomsGeneres({ rythme: { salle: 3, boxe: 0 }, jours_boxe: [], materiel: ["dumbbell", "body weight", "band"] });
-    expect(tous.filter((n) => simplicite(n) === "farfelu")).toEqual([]);
-  });
-
-  it("un même créneau garde le même exercice toutes les semaines d'un bloc (on progresse dessus)", async () => {
-    const db = base();
-    await genererProgramme(db, USER, { ...PARAMETRES_SPORT_DEFAUT, poids_kg: 82 }, "2026-11-09");
-    const exos = (semaine: number) =>
-      db.tables.seances
-        .filter((x: any) => x.semaine === semaine && x.titre === "Upper A")
-        .flatMap((x: any) => db.tables.exercices_seance.filter((e: any) => e.seance_id === x.id).map((e: any) => e.exercice_id))
-        .sort();
-    // Le nombre d'exercices peut varier avec le volume de la semaine ; ceux qui restent sont les mêmes.
-    const memes = (a: string[], b: string[]) => (a.length <= b.length ? a.every((x) => b.includes(x)) : b.every((x) => a.includes(x)));
-    expect(memes(exos(1), exos(2))).toBe(true);
-    expect(memes(exos(2), exos(3))).toBe(true);
-  });
-
-  it("équivalents : les classiques d'abord, les farfelus relégués", async () => {
-    const curl = exercicesRef().find((e) => e.nom === "Barbell Prone Incline Curl")!;
-    const eq = await equivalents(base(), curl.id, PARAMETRES_SPORT_DEFAUT.materiel);
-    expect(simplicite(eq[0].nom)).toBe("classique");
-    expect(eq.slice(0, 3).filter((e) => simplicite(e.nom) === "farfelu")).toEqual([]);
-  });
-});
-
 describe("déplacer une séance : empêchement ou jour en plus, le programme suit", () => {
-  // Lundi 9 nov. 2026, 10 h à Paris ; programme par défaut : salle lun. mar. jeu. ven., boxe mer.
-  beforeEach(() => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date("2026-11-09T09:00:00Z"));
-  });
-  afterEach(() => vi.useRealTimers());
-
+  // Lundi 9 nov. 2026 ; programme des tests : salle lun. mar. jeu. ven., boxe mer.
   const programme = async () => {
     const db = base();
-    await genererProgramme(db, USER, { ...PARAMETRES_SPORT_DEFAUT, poids_kg: 82 }, "2026-11-09");
+    await installer(db, "2026-11-09");
     return db;
   };
   const salle = (db: any) => db.tables.seances.filter((s: any) => s.type !== "boxe").sort((a: any, b: any) => a.jour.localeCompare(b.jour));
@@ -985,7 +818,7 @@ describe("déplacer une séance : empêchement ou jour en plus, le programme sui
   it("vers un jour libre : seule cette séance bouge, la boxe du jour reste", async () => {
     const db = await programme();
     const lundi = le(db, "2026-11-09")[0];
-    const r = await executer("deplacer_seance", { seance_id: lundi.id, jour: "2026-11-11" }, { db, userId: USER });
+    const r = await executer("deplacer_seance", { seance_id: lundi.id, jour: "2026-11-11" }, ctx(db));
     expect(r.deplacees).toEqual([{ id: lundi.id, titre: lundi.titre, de: "2026-11-09", vers: "2026-11-11" }]);
     expect(le(db, "2026-11-09")).toEqual([]);
     expect(
@@ -1038,8 +871,8 @@ describe("déplacer une séance : empêchement ou jour en plus, le programme sui
   });
 
   it("s'entraîner un jour sans séance : la prochaine séance vient à aujourd'hui et peut démarrer ; son jour devient repos", async () => {
-    vi.setSystemTime(new Date("2026-11-11T09:00:00Z"));
     const db = await programme();
+    vi.setSystemTime(new Date("2026-11-11T09:00:00Z"));
     const jeudi = le(db, "2026-11-12")[0];
     await deplacerSeance(db, USER, { seance_id: jeudi.id, jour: "2026-11-11" });
     expect(le(db, "2026-11-12")).toEqual([]);
@@ -1049,13 +882,12 @@ describe("déplacer une séance : empêchement ou jour en plus, le programme sui
 
   it("un jour en plus, « avancer » : la file remonte d'un cran dans l'ordre (PPL + Upper / Lower sur mar. → sam., on s'entraîne lundi)", async () => {
     const db = base();
-    const params = { ...PARAMETRES_SPORT_DEFAUT, poids_kg: 82, rythme: { salle: 5, boxe: 0 }, jours_salle: [2, 3, 4, 5, 6], jours_boxe: [] };
-    await genererProgramme(db, USER, params, "2026-11-10");
+    await installer(db, "2026-11-10", { jours: { 2: "Push", 3: "Pull", 4: "Legs", 5: "Upper A", 6: "Lower B" }, boxe: null });
     const avant = salle(db).map((x: any) => ({ id: x.id, titre: x.titre, jour: x.jour }));
     expect(avant.slice(0, 5).map((x: any) => x.titre)).toEqual(["Push", "Pull", "Legs", "Upper A", "Lower B"]);
     expect(avant[0].jour).toBe("2026-11-10");
     // Lundi 9 : pas de séance prévue, mais on y va.
-    const r = await executer("deplacer_seance", { seance_id: avant[0].id, jour: "2026-11-09", suite: "avancer" }, { db, userId: USER });
+    const r = await executer("deplacer_seance", { seance_id: avant[0].id, jour: "2026-11-09", suite: "avancer" }, ctx(db));
     const apres = salle(db);
     expect(apres.map((x: any) => x.id)).toEqual(avant.map((x: any) => x.id));
     expect(apres.slice(0, 6).map((x: any) => [x.titre, x.jour])).toEqual([
@@ -1076,7 +908,7 @@ describe("déplacer une séance : empêchement ou jour en plus, le programme sui
     expect(await recalerSeancesManquees(db, USER)).toMatchObject({ recalees: 0 });
     // Jeudi 12 : les séances de lundi et mardi n'ont pas été faites.
     vi.setSystemTime(new Date("2026-11-12T09:00:00Z"));
-    const r = await executer("recaler_programme", {}, { db, userId: USER });
+    const r = await executer("recaler_programme", {}, ctx(db));
     expect(r.recalees).toBe(2);
     const apres = salle(db);
     expect(apres.map((x: any) => x.id)).toEqual(avant.map((x: any) => x.id));
@@ -1088,16 +920,13 @@ describe("déplacer une séance : empêchement ou jour en plus, le programme sui
     expect((await recalerSeancesManquees(db, USER)).recalees).toBe(0);
   });
 
-  it("noms d'usage en anglais : ceux qu'on entend en salle", () => {
-    expect(nomUsuel("Barbell Bench Press")).toBe("Barbell Bench Press");
-    expect(nomUsuel("Sled 45° Leg Press")).toBe("Leg Press");
-    expect(nomUsuel("Barbell Romanian Deadlift")).toBe("Romanian Deadlift");
-    expect(nomUsuel("Cable Pulldown (Pro Lat Bar)")).toBe("Lat Pulldown");
-    expect(nomUsuel("Smith Bench Press")).toBe("Smith Machine Bench Press");
-    expect(nomUsuel("Lever Seated Fly")).toBe("Pec Deck");
-    // Hors table : le jargon du référentiel est seulement nettoyé.
-    expect(nomUsuel("Lever Kneeling Leg Curl")).toBe("Machine Kneeling Leg Curl");
-    expect(nomUsuel("Smith Deadlift")).toBe("Smith Machine Deadlift");
+  it("une séance posée une seule fois et jamais commencée disparaît le lendemain, sans entrer dans la file", async () => {
+    const db = base();
+    await planifierModeleSeance(db, USER, { modele_id: await creerSeance(db, "Push"), date: "2026-11-09" });
+    vi.setSystemTime(new Date("2026-11-10T09:00:00Z"));
+    expect(await recalerSeancesManquees(db, USER)).toMatchObject({ recalees: 0 });
+    expect(db.tables.seances).toHaveLength(0);
+    expect(db.tables.exercices_seance).toHaveLength(0);
   });
 
   it("refus : séance déjà commencée, jour passé, même jour", async () => {
@@ -1108,123 +937,5 @@ describe("déplacer une séance : empêchement ou jour en plus, le programme sui
     await demarrerSeance(db, USER, lundi.id);
     await expect(deplacerSeance(db, USER, { seance_id: lundi.id, jour: "2026-11-11" })).rejects.toThrow("pas encore commencée");
     await expect(deplacerSeance(db, USER, { seance_id: mardi.id, jour: "2026-11-09", si_occupe: "echanger" })).rejects.toThrow("déjà une séance");
-  });
-});
-
-describe("séance à la carte : s'entraîner quand on peut, sans programme (ADR 0021)", () => {
-  beforeEach(() => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-11-10T09:00:00Z"));
-  });
-  afterEach(() => vi.useRealTimers());
-  const ctx = (db: any) => ({ db, userId: USER });
-  const exosDe = (db: any, id: string) =>
-    db.tables.exercices_seance
-      .filter((e: any) => e.seance_id === id)
-      .sort((a: any, b: any) => a.ordre - b.ordre)
-      .map((e: any) => e.exercice_id);
-
-  it("le mode par défaut est « programme » ; regler_sport le change sans toucher au reste", async () => {
-    const db = base();
-    expect(PARAMETRES_SPORT_DEFAUT.mode).toBe("programme");
-    const p = await executer("regler_sport", { mode: "a_la_carte" }, ctx(db));
-    expect(p.mode).toBe("a_la_carte");
-    expect(p.duree_min).toBe(PARAMETRES_SPORT_DEFAUT.duree_min);
-  });
-
-  it("compose une séance du jour hors programme : des classiques, prête à démarrer", async () => {
-    const db = base();
-    const r = await executer("seance_a_la_carte", { type: "full" }, ctx(db));
-    expect(r).toMatchObject({ jour: "2026-11-10", titre: "Full Body", type: "full", variante: 0, remplace: false });
-    expect(r.exercices.length).toBeGreaterThanOrEqual(5);
-    const se = db.tables.seances.find((s: any) => s.id === r.seance_id);
-    expect(se).toMatchObject({ programme_id: null, etat: "prevue", jour: "2026-11-10" });
-    const noms = exosDe(db, r.seance_id).map((id: string) => refs.find((x: any) => x.id === id)!.nom);
-    expect(noms.every((n: string) => simplicite(n) === "classique")).toBe(true);
-    expect(db.tables.programmes).toHaveLength(0);
-    expect((await executer("demarrer_seance", { seance_id: r.seance_id }, ctx(db))).etat).toBe("en_cours");
-  });
-
-  it("« une autre » : la variante suivante remplace la proposition, avec d'autres exercices", async () => {
-    const db = base();
-    const a = await executer("seance_a_la_carte", { type: "push" }, ctx(db));
-    const exosA = exosDe(db, a.seance_id);
-    const b = await executer("seance_a_la_carte", { type: "push", variante: 1 }, ctx(db));
-    expect(b.remplace).toBe(true);
-    expect(db.tables.seances.filter((s: any) => s.jour === "2026-11-10")).toHaveLength(1);
-    expect(db.tables.exercices_seance.some((e: any) => e.seance_id === a.seance_id)).toBe(false);
-    expect(exosDe(db, b.seance_id)).not.toEqual(exosA);
-    // Un type à deux versions alterne A puis B.
-    const u0 = await executer("seance_a_la_carte", { type: "upper", variante: 0 }, ctx(db));
-    const exosU0 = exosDe(db, u0.seance_id);
-    const u1 = await executer("seance_a_la_carte", { type: "upper", variante: 1 }, ctx(db));
-    expect(exosDe(db, u1.seance_id)).not.toEqual(exosU0);
-  });
-
-  it("la durée demandée raccourcit la séance", async () => {
-    const db = base();
-    const longue = await executer("seance_a_la_carte", { type: "legs", duree_min: 90 }, ctx(db));
-    const courte = await executer("seance_a_la_carte", { type: "legs", duree_min: 30 }, ctx(db));
-    expect(courte.exercices.length).toBeLessThan(longue.exercices.length);
-    expect(courte.duree_min).toBeLessThan(longue.duree_min);
-  });
-
-  it("refuse le passé, une séance du programme déjà prévue ce jour-là, une séance en cours", async () => {
-    const db = base();
-    await expect(executer("seance_a_la_carte", { type: "full", jour: "2026-11-09" }, ctx(db))).rejects.toThrow(/passé/);
-    await genererProgramme(db, USER, ParametresSport.parse({}), "2026-11-10");
-    await expect(executer("seance_a_la_carte", { type: "full" }, ctx(db))).rejects.toThrow(/programme/);
-    const libre = base();
-    const r = await executer("seance_a_la_carte", { type: "full" }, ctx(libre));
-    await executer("demarrer_seance", { seance_id: r.seance_id }, ctx(libre));
-    await expect(executer("seance_a_la_carte", { type: "pull" }, ctx(libre))).rejects.toThrow(/en cours/);
-  });
-
-  it("favori : la séance devient une séance perso, une seule fois", async () => {
-    const db = fausseDb({
-      exercices_ref: refs,
-      programmes: [],
-      seances: [],
-      exercices_seance: [],
-      pesees: [],
-      modeles_seance: [],
-      modeles_seance_exercices: [],
-      profils: [{ id: USER, reglages: {} }],
-    });
-    const r = await executer("seance_a_la_carte", { type: "pull" }, ctx(db));
-    const f = await executer("enregistrer_seance_favorite", { seance_id: r.seance_id, nom: "Mon Pull" }, ctx(db));
-    expect(f).toMatchObject({ nom: "Mon Pull", nb_exercices: r.exercices.length, deja: false });
-    const modeles = await chargerModeles(db, USER);
-    expect(modeles[f.modele_id].exercices.map((e) => e.exercice_id)).toEqual(exosDe(db, r.seance_id));
-    expect(db.tables.seances.find((s: any) => s.id === r.seance_id).modele_id).toBe(f.modele_id);
-    const encore = await executer("enregistrer_seance_favorite", { seance_id: r.seance_id }, ctx(db));
-    expect(encore).toMatchObject({ modele_id: f.modele_id, deja: true });
-    expect(Object.keys(await chargerModeles(db, USER))).toHaveLength(1);
-  });
-
-  it("annuler : seulement hors programme et pas commencée", async () => {
-    const db = base();
-    const r = await executer("seance_a_la_carte", { type: "full" }, ctx(db));
-    expect(await executer("annuler_seance", { seance_id: r.seance_id }, ctx(db))).toEqual({ seance_id: r.seance_id, supprime: true });
-    expect(db.tables.seances).toHaveLength(0);
-    expect(db.tables.exercices_seance).toHaveLength(0);
-    await genererProgramme(db, USER, ParametresSport.parse({}), "2026-11-10");
-    const duProgramme = db.tables.seances.find((s: any) => s.jour === "2026-11-10");
-    await expect(executer("annuler_seance", { seance_id: duProgramme.id }, ctx(db))).rejects.toThrow(/programme/);
-  });
-
-  it("une proposition jamais commencée disparaît le lendemain, sans entrer dans la file du programme", async () => {
-    const db = base();
-    await executer("seance_a_la_carte", { type: "full" }, ctx(db));
-    vi.setSystemTime(new Date("2026-11-11T09:00:00Z"));
-    expect(await recalerSeancesManquees(db, USER)).toMatchObject({ recalees: 0 });
-    expect(db.tables.seances).toHaveLength(0);
-  });
-
-  it("générer un programme repasse en mode « programme »", async () => {
-    const db = base();
-    await executer("regler_sport", { mode: "a_la_carte" }, ctx(db));
-    await executer("generer_programme", { debut: "2026-11-10" }, ctx(db));
-    expect((await executer("parametres_sport", {}, ctx(db))).mode).toBe("programme");
   });
 });

@@ -1,29 +1,17 @@
 import Link from "next/link";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@kvalia/core";
-import {
-  chargerModeles,
-  choisirMethode,
-  dureeModele,
-  LIBELLES,
-  listerDefis,
-  MethodeId,
-  parametresNutrition,
-  parametresSport,
-  phasesProgramme,
-  poidsActuel,
-} from "@kvalia/core";
+import { chargerModeles, dureeModele, listerDefis, parametresSport } from "@kvalia/core";
 import { Icon } from "@/components/Icon";
 import { ModuleFrame } from "@/components/ModuleFrame";
 import { RealtimeRefresh } from "@/components/RealtimeRefresh";
 import { Segments } from "@/components/Segments";
 import { aujourdhui, session } from "@/lib/session";
 import { DefisProgramme } from "../Defis";
-import { libelleFocus, libelleType, positionProgramme, trierParJour } from "../lib";
-import { ORDRE_SEMAINE, Phases, SemaineType, type JourType } from "./Phases";
+import { libelleType, positionProgramme, trierParJour } from "../lib";
+import { ORDRE_SEMAINE, SemaineType, type JourType } from "./SemaineType";
 
 type Db = SupabaseClient<Database>;
-type Rythme = { salle?: number; boxe?: number; objectif?: string; niveau?: string; duree_min?: number; methode?: string };
 
 type Vue = "semaine" | "plan" | "seances";
 type Props = { searchParams: Promise<{ vue?: string }> };
@@ -36,11 +24,11 @@ const VUES = [
 
 /**
  * Onglet Programme : tout ce qui se planifie, en trois vues (`?vue=`), une seule à l'écran.
- * - **Semaine** (défaut) : la carte du programme (objectif, rythme, semaine n / N), la semaine jour par jour, les défis.
- * - **Plan** : les chiffres du programme, les phases, toutes les semaines, la méthode, l'historique, « Nouveau programme ».
- * - **Mes séances** : les séances perso (créer, mettre au programme) — « Créer une séance » en barre d'action.
- * « Modifier le programme » est le bouton de l'en-tête. Sans programme : « Construis ton programme » (maquette 02)
- * et Mes séances.
+ * - **Semaine** (défaut) : la carte du programme (nom, rythme, semaine n / N), la semaine jour par jour, les défis.
+ * - **Plan** : les chiffres du programme, toutes les semaines, l'historique, « Nouveau programme ».
+ * - **Mes séances** : mes séances (créer, mettre au programme) — « Créer une séance » en barre d'action.
+ * « Modifier le programme » est le bouton de l'en-tête. Sans programme : « Crée ton programme » et Mes séances.
+ * Rien n'est généré : le programme est une semaine type faite de mes séances (ADR 0022).
  */
 export default async function Page({ searchParams }: Props) {
   const sp = await searchParams;
@@ -54,7 +42,7 @@ export default async function Page({ searchParams }: Props) {
   const [{ data: brutes }, modeles, reglages, defis] = await Promise.all([
     supabase
       .from("seances")
-      .select("id, jour, type, titre, etat, bloc, semaine, focus, duree_min, kcal, created_at, exercices_seance(id)")
+      .select("id, jour, type, titre, etat, semaine, duree_min, kcal, created_at, exercices_seance(id)")
       .eq("programme_id", prog.id)
       .order("jour"),
     chargerModeles(supabase, user.id),
@@ -62,18 +50,9 @@ export default async function Page({ searchParams }: Props) {
     listerDefis(supabase, user.id, auj),
   ]);
   const seances = trierParJour(brutes ?? []);
-  const r = (prog.rythme ?? {}) as Rythme;
   const pos = positionProgramme(prog, auj);
   const nbSemaines = pos?.total ?? Math.max(1, ...seances.map((s) => s.semaine ?? 1));
   const semaineCourante = pos?.avant ? 1 : pos?.apres ? nbSemaines : (pos?.semaine ?? 1);
-
-  // Focus de chaque semaine (séances réelles ; à défaut le plan théorique).
-  const theorique = phasesProgramme({ objectif: (r.objectif as "force") ?? "hypertrophie", semaines: nbSemaines });
-  const semainesFocus = theorique.map((t) => {
-    const ss = seances.filter((s) => s.semaine === t.semaine);
-    return { semaine: t.semaine, focus: ss.find((s) => s.type !== "boxe")?.focus ?? ss[0]?.focus ?? t.focus };
-  });
-  const focusCourant = semainesFocus.find((x) => x.semaine === semaineCourante)?.focus ?? null;
 
   // Semaine type = la semaine en cours, jour par jour.
   const cetteSemaine = seances.filter((s) => s.semaine === semaineCourante);
@@ -84,7 +63,7 @@ export default async function Page({ searchParams }: Props) {
     return {
       jour: j,
       titre: ss.map((s) => s.titre ?? libelleType(s.type)).join(" + "),
-      detail: [nbExos ? `${nbExos} exercices` : libelleType(ss[0].type), `${ss[0].duree_min ?? r.duree_min ?? "—"} min`].join(" · "),
+      detail: [nbExos ? `${nbExos} exercices` : libelleType(ss[0].type), `${ss[0].duree_min ?? "—"} min`].join(" · "),
       href: `/sport/seance/${ss[0].id}`,
     };
   });
@@ -96,20 +75,13 @@ export default async function Page({ searchParams }: Props) {
   const parSemaine = new Map<number, typeof seances>();
   for (const s of seances) parSemaine.set(s.semaine ?? 0, [...(parSemaine.get(s.semaine ?? 0) ?? []), s]);
   const finTexte = prog.fin ? new Date(prog.fin + "T12:00:00").toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric" }) : null;
-  const objectif = r.objectif ? (LIBELLES.objectif[r.objectif] ?? prog.nom) : prog.nom;
   const etat = pos?.avant ? "À venir" : pos?.apres ? "Terminé" : "Actif";
-  // Méthode suivie : celle enregistrée avec le programme ; pour un programme plus ancien, celle de son objectif et niveau.
-  const idMethode = MethodeId.safeParse(r.methode);
-  const methode = choisirMethode({
-    objectif: r.objectif ?? "hypertrophie",
-    niveau: r.niveau ?? "intermediate",
-    methode: idMethode.success ? idMethode.data : null,
-  });
+  const nbParSemaine = reglages.seances_perso.length || jours.filter((j) => j.titre).length;
 
   return (
     <ModuleFrame
       module="sport"
-      surTitre={`${objectif} · semaine ${semaineCourante} / ${nbSemaines}`}
+      surTitre={`${prog.nom} · semaine ${semaineCourante} / ${nbSemaines}`}
       titre="Programme"
       action={
         <Link
@@ -142,16 +114,9 @@ export default async function Page({ searchParams }: Props) {
                   <span className="kv-mono">{nbSemaines} semaines</span>
                 </div>
                 <div>
-                  <h2 className="type-display-lg">{objectif}</h2>
+                  <h2 className="type-display-lg">{prog.nom}</h2>
                   <p className="mt-[var(--stack-xs)] type-body-md text-fg-secondary">
-                    {[
-                      libelleFocus(focusCourant),
-                      r.salle ? `${r.salle} salle / sem.` : null,
-                      r.boxe ? `${r.boxe} boxe` : null,
-                      r.duree_min ? `${r.duree_min} min` : null,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
+                    {nbParSemaine} séance{nbParSemaine > 1 ? "s" : ""} par semaine
                   </p>
                 </div>
                 <div className="flex flex-col gap-[var(--stack-xs)]">
@@ -205,8 +170,6 @@ export default async function Page({ searchParams }: Props) {
               </div>
             </section>
 
-            <Phases semaines={semainesFocus} semaineCourante={pos?.avant || pos?.apres ? null : semaineCourante} />
-
             <section className="flex flex-col gap-[var(--stack-sm)]">
               <h2 className="px-[var(--inline-xs)] type-title-lg">Toutes les semaines</h2>
               <ul className="overflow-hidden rounded-[var(--radius-card)] border border-line-subtle bg-surface-container-default">
@@ -216,7 +179,6 @@ export default async function Page({ searchParams }: Props) {
                     const ss = parSemaine.get(n) ?? [];
                     const ok = ss.filter((s) => s.etat === "faite").length;
                     const courante = n === semaineCourante;
-                    const focus = semainesFocus.find((x) => x.semaine === n)?.focus ?? null;
                     return (
                       <li key={n} className="border-b border-line-subtle last:border-b-0">
                         <details open={courante} className="group">
@@ -233,11 +195,9 @@ export default async function Page({ searchParams }: Props) {
                               {ok === ss.length && !courante ? <Icon name="check" size={16} /> : n}
                             </span>
                             <span className="min-w-0 flex-1">
-                              <span className="block type-title-sm">
-                                Semaine {n} <span className="text-fg-tertiary">· bloc {ss[0]?.bloc ?? Math.ceil(n / 4)}</span>
-                              </span>
+                              <span className="block type-title-sm">Semaine {n}</span>
                               <span className="block kv-mono">
-                                {libelleFocus(focus)} · {new Date(ss[0].jour + "T12:00:00").toLocaleDateString("fr-FR", { day: "numeric", month: "short" })}
+                                à partir du {new Date(ss[0].jour + "T12:00:00").toLocaleDateString("fr-FR", { day: "numeric", month: "short" })}
                               </span>
                             </span>
                             <span className="kv-mono">
@@ -276,37 +236,6 @@ export default async function Page({ searchParams }: Props) {
               </ul>
             </section>
 
-            {/* Méthode d'entraînement et ses sources */}
-            <details className="group overflow-hidden rounded-[var(--radius-card)] border border-line-subtle bg-surface-container-default">
-              <summary className="tap flex cursor-pointer list-none items-center gap-[var(--inline-lg)] px-[var(--inset-md)] py-[var(--inset-sm)]">
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-surface-container-brand-subtle text-fg-brand">
-                  <Icon name="menu_book" size={20} />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block kv-overline">Méthode</span>
-                  <span className="block truncate type-title-sm">{methode.nom}</span>
-                </span>
-                <Icon name="expand_more" size={20} className="text-icon-tertiary transition-transform group-open:rotate-180" />
-              </summary>
-              <div className="flex flex-col gap-[var(--stack-sm)] px-[var(--inset-md)] pb-[var(--inset-md)]">
-                <p className="type-body-sm text-fg-secondary">{methode.resume}</p>
-                <p className="type-body-sm">
-                  <span className="text-fg-brand">Progression · </span>
-                  {methode.progression}
-                </p>
-                <ul className="flex flex-col gap-[var(--stack-2xs)] border-t border-line-subtle pt-[var(--stack-sm)]">
-                  {methode.sources.map((x) => (
-                    <li key={x.url}>
-                      <a href={x.url} target="_blank" rel="noreferrer" className="flex items-start gap-[var(--inline-sm)] type-body-sm text-fg-link">
-                        <Icon name="open_in_new" size={16} className="mt-0.5 shrink-0" />
-                        <span>{x.titre}</span>
-                      </a>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            </details>
-
             <Link
               href="/sport/historique"
               className="tap flex items-center gap-[var(--inline-lg)] rounded-[var(--radius-card)] border border-line-subtle bg-surface-container-default px-[var(--inset-md)] py-[var(--inset-sm)]"
@@ -324,7 +253,7 @@ export default async function Page({ searchParams }: Props) {
             </Link>
 
             <Link href="/sport/programme/nouveau" className="kv-btn kv-btn-secondary kv-btn-lg kv-btn-block">
-              <Icon name="auto_awesome" size={20} />
+              <Icon name="add" size={20} />
               <span className="kv-btn-label">Nouveau programme</span>
             </Link>
           </div>
@@ -336,28 +265,21 @@ export default async function Page({ searchParams }: Props) {
   );
 }
 
-/** Maquette 02 · Onglet Programmes vide : construire son programme, comment ça marche, ce que l'IA sait déjà. */
+/** Onglet Programme sans programme actif : créer le sien à partir de ses séances, ou gérer ses séances. */
 async function sansProgramme(supabase: Db, userId: string, vueDemandee: string | undefined) {
   const [params, modeles] = await Promise.all([parametresSport(supabase, userId), chargerModeles(supabase, userId)]);
-  // Sans programme à suivre (à la carte, mes séances — ADR 0021), l'onglet s'ouvre sur ses séances ; le programme reste proposé.
-  const suitProgramme = params.mode === "programme";
+  const liste = Object.values(modeles);
+  // Sans programme à suivre (mode « mes séances »), ou sans aucune séance à poser, l'onglet s'ouvre sur ses séances.
+  const suitProgramme = params.mode === "programme" && liste.length > 0;
   const mesSeances = vueDemandee === "seances" || (!suitProgramme && vueDemandee !== "programme");
-  const [{ poids, source }, nutrition] = await Promise.all([poidsActuel(supabase, userId, params), parametresNutrition(supabase, userId)]);
-  const connu = [
-    source !== "defaut" ? `${String(poids).replace(".", ",")} kg` : null,
-    `${nutrition.cible_kcal.toLocaleString("fr-FR")} kcal / jour`,
-    LIBELLES.niveau[params.niveau] ? `Niveau ${LIBELLES.niveau[params.niveau].toLowerCase()}` : null,
-    params.profil?.lieu ? { salle: "Salle", maison: "Maison", les_deux: "Salle + maison" }[params.profil.lieu] : null,
-    params.profil?.douleurs?.length ? `À ménager : ${params.profil.douleurs.join(", ")}` : null,
-  ].filter(Boolean) as string[];
   const vueProgramme = { cle: "programme", label: "Programme", href: "/sport/programme?vue=programme" } as const;
   const vueSeances = { cle: "seances", label: "Mes séances", href: "/sport/programme?vue=seances" } as const;
   const vues = suitProgramme ? [vueProgramme, vueSeances] : [vueSeances, vueProgramme];
   return (
     <ModuleFrame
       module="sport"
-      surTitre={suitProgramme ? "Aucun programme actif" : params.mode === "a_la_carte" ? "À la carte" : "Mes séances"}
-      titre={suitProgramme ? "Programme" : "Séances"}
+      surTitre={mesSeances ? "Mes séances" : "Aucun programme actif"}
+      titre={mesSeances ? "Séances" : "Programme"}
       pied={
         mesSeances ? (
           <BoutonCreerSeance />
@@ -374,7 +296,7 @@ async function sansProgramme(supabase: Db, userId: string, vueDemandee: string |
       <div className="flex flex-col gap-[var(--stack-lg)]">
         <Segments items={vues} actif={mesSeances ? "seances" : "programme"} label="Vue du programme" />
         {mesSeances ? (
-          <MesSeances modeles={Object.values(modeles)} perso={params.seances_perso} />
+          <MesSeances modeles={liste} perso={params.seances_perso} />
         ) : (
           <div className="flex flex-col gap-[var(--stack-lg)]">
             <Link
@@ -384,14 +306,11 @@ async function sansProgramme(supabase: Db, userId: string, vueDemandee: string |
               className="kv-ground block overflow-hidden rounded-[var(--radius-card-hero)] bg-surface-page text-fg-primary border border-line-subtle active:opacity-95"
             >
               <div className="kv-ground-content flex flex-col gap-[var(--stack-lg)] p-[var(--inset-lg)]">
-                <div className="flex items-center justify-between">
-                  <span className="kv-tag kv-tag-neutral">Aucun programme</span>
-                  <span className="kv-mono">3 questions · 1 min</span>
-                </div>
+                <span className="kv-tag kv-tag-neutral self-start">Aucun programme</span>
                 <div>
-                  <h2 className="type-display-lg">Construis ton programme.</h2>
+                  <h2 className="type-display-lg">Crée ton programme.</h2>
                   <p className="mt-[var(--stack-xs)] type-body-md text-fg-secondary">
-                    Tu réponds à l’essentiel, l’app s’occupe du reste : séances, charges, progression et ajustements chaque semaine.
+                    Pose tes séances sur la semaine, choisis le nombre de semaines : elles arrivent dans Sport, jour par jour.
                   </p>
                 </div>
               </div>
@@ -401,10 +320,9 @@ async function sansProgramme(supabase: Db, userId: string, vueDemandee: string |
               <h2 className="px-[var(--inline-xs)] type-title-lg">Comment ça marche</h2>
               <ol className="overflow-hidden rounded-[var(--radius-card)] border border-line-subtle bg-surface-container-default">
                 {[
-                  ["3 questions", "Objectif, échéance, rythme. Ton profil est déjà connu."],
-                  ["Proposition", "Phases, semaine type et durée : tu vois avant de valider."],
-                  ["Génération", "L’app construit les séances, les exercices et les charges."],
-                  ["C’est parti", "Les séances arrivent dans Sport, jour par jour."],
+                  ["Mes séances", `Tes exercices, tes séries, ton ordre${liste.length ? ` — tu en as ${liste.length}.` : " — crée la première."}`],
+                  ["Semaine type", "Tu poses chaque séance sur son jour ; les autres jours, repos."],
+                  ["C’est parti", "La semaine se répète le temps du programme. Tu la modifies quand tu veux."],
                 ].map(([t, d], i) => (
                   <li key={t} className="flex gap-[var(--inline-lg)] border-b border-line-subtle px-[var(--inset-md)] py-[var(--inset-sm)] last:border-b-0">
                     <span className="kv-mono pt-0.5 !text-fg-brand">{String(i + 1).padStart(2, "0")}</span>
@@ -416,22 +334,6 @@ async function sansProgramme(supabase: Db, userId: string, vueDemandee: string |
                 ))}
               </ol>
             </section>
-
-            {connu.length > 0 && (
-              <section className="flex flex-col gap-[var(--stack-sm)]">
-                <h2 className="px-[var(--inline-xs)] type-title-lg">Ce qui est déjà connu</h2>
-                <div className="flex flex-col gap-[var(--stack-sm)] rounded-[var(--radius-card)] border border-line-subtle bg-surface-container-default p-[var(--inset-md)]">
-                  <p className="type-body-sm text-fg-secondary">Récupéré depuis ton profil et tes autres apps : pas besoin de le redemander.</p>
-                  <div className="flex flex-wrap gap-[var(--inline-sm)]">
-                    {connu.map((c) => (
-                      <span key={c} className="kv-tag kv-tag-neutral">
-                        {c}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              </section>
-            )}
           </div>
         )}
       </div>
@@ -490,7 +392,8 @@ function MesSeances({
                   <span className="min-w-0 flex-1">
                     <span className="block truncate type-title-sm">{m.nom}</span>
                     <span className="block kv-mono">
-                      {m.exercices.length} exercices · ≈ {dureeModele(m.exercices)} min{jours.length ? ` · chaque ${jours.join(", ")}` : ""}
+                      {m.exercices.length ? `${m.exercices.length} exercices · ≈ ${dureeModele(m.exercices)} min` : "Au chrono"}
+                      {jours.length ? ` · chaque ${jours.join(", ")}` : ""}
                     </span>
                   </span>
                   <Icon name="chevron_right" size={20} className="text-icon-tertiary" />

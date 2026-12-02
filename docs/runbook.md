@@ -49,7 +49,6 @@ Config de build : `railpack.json` (racine, agent) et `apps/web/railpack.json` (w
 - **Migration** : écrire `supabase/migrations/YYYYMMDDHHMMSS_nom.sql`, l'appliquer (MCP Supabase `apply_migration` avec le même nom, ou `pnpm db:push`), régénérer les types (`pnpm db:types` ou MCP `generate_typescript_types` → `packages/core/src/database.types.ts`), committer les deux.
 - **Realtime** : `alter publication supabase_realtime add table public.<table>; alter table public.<table> replica identity full;`
 - **Seed des exercices** : fait par l'agent à son démarrage si la base n'est pas à jour (`apps/agent/src/semer-exercices.ts`, ADR 0019) ; à la main : `pnpm --filter @kvalia/agent seed:exercices`. Vérifier : `select count(*) from exercices_ref where source = 'gym-visual'` = 1 324.
-- **Programme sans réseau** : `pnpm --filter @kvalia/core exec tsx scripts/programme-sql.ts <user_id> <lundi ISO> [poids]` → SQL dans `/tmp/prog-*.sql`, à exécuter via MCP Supabase `execute_sql`.
 - **Inspecter** : MCP Supabase `execute_sql` (lecture) ; `get_advisors` pour la sécurité/perf après une migration.
 
 ## Variables d'environnement
@@ -82,5 +81,5 @@ Rotation du `MCP_TOKEN` : nouvelle valeur dans Railway, puis mettre à jour l'UR
 
 - Railway : `list-deployments` → `rollback` vers le dernier `SUCCESS`.
 - Supabase : sauvegardes quotidiennes du plan ; avant une migration destructive, `execute_sql` d'un `create table … as select` de secours.
-- Un programme sportif régénéré remplace les séances non faites de l'ancien **à partir de son premier jour** (celle du jour comprise si le nouveau démarre aujourd'hui) ; avant cette date l'ancien continue, et les séances faites sont conservées par construction (jamais doublées).
+- Un nouveau programme sportif (`creer_programme`) remplace les séances non faites de l'ancien **à partir de son premier jour** (celle du jour comprise si le nouveau démarre aujourd'hui) ; avant cette date l'ancien continue, et les séances faites sont conservées par construction (jamais doublées).
 - Une séance ne se démarre que le jour J (`peutDemarrer`) : démarrer, cocher, valider une série ou terminer une séance prévue un autre jour est refusé par le noyau.

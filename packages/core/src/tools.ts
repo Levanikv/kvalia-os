@@ -5,11 +5,20 @@
  */
 import { z } from "zod";
 import { Ligne, Priorite, Tache, VueJour } from "./schemas";
-import { DeplacementSeance, ModeleSeanceEntree, ModificationProgramme, ParametresSport, SeanceALaCarte } from "./sport";
+import { DeplacementSeance, ModeleSeanceEntree, ModificationProgramme, ParametresSport, ProgrammeEntree, RechercheExercice, SeanceSemaine } from "./sport";
 import { DefiEntree, MesureDefi, ModificationDefi, NotationDefi } from "./defis";
-import { MethodeId } from "./methodes";
-import { AlimentSortie } from "./aliments";
-import { EntreeJournal, EntreeRepeterRepas, Repas } from "./nutrition";
+import { AlimentEntree, AlimentSortie } from "./aliments";
+import {
+  EntreeFavori,
+  EntreeJournal,
+  EntreeNoterRepas,
+  EntreeRepeterRepas,
+  ModificationRecette,
+  ModificationRepasEnregistre,
+  RecetteEntree,
+  Repas,
+  RepasEnregistreEntree,
+} from "./nutrition";
 import { EntreePhotoRepas, SortiePhotoRepas } from "./photo";
 
 const ExerciceSeanceSortie = z.object({
@@ -66,13 +75,41 @@ const RecetteSortie = z.object({
   repas: z.array(z.string()),
   tags: z.array(z.string()),
   temps_min: z.number().nullable(),
+  portions: z.number().describe("nombre de portions que donne la recette"),
   kcal: z.number().describe("par portion"),
   prot: z.number(),
   gluc: z.number(),
   lip: z.number(),
   fibres: z.number().nullable(),
-  perso: z.boolean().describe("créée par l'utilisateur ou l'agent (pas une recette de départ)"),
+  favori: z.boolean(),
+  ingredients: z.array(z.object({ aliment_id: z.string().nullable(), nom: z.string(), g: z.number() })),
+  etapes: z.array(z.string()),
   utilisations: z.number().describe("nombre de fois où elle a été notée au journal"),
+});
+
+const RepasEnregistreSortie = z.object({
+  id: z.string().uuid(),
+  nom: z.string(),
+  repas: Repas.nullable().describe("repas habituel, s'il y en a un"),
+  favori: z.boolean(),
+  kcal: z.number(),
+  prot: z.number(),
+  gluc: z.number(),
+  lip: z.number(),
+  elements: z.array(
+    z.object({
+      libelle: z.string(),
+      kcal: z.number(),
+      prot: z.number(),
+      gluc: z.number(),
+      lip: z.number(),
+      fibres: z.number().nullable(),
+      aliment_id: z.string().nullable(),
+      quantite_g: z.number().nullable(),
+      recette_id: z.string().nullable(),
+      portions: z.number(),
+    }),
+  ),
 });
 
 export const tools = {
@@ -135,61 +172,35 @@ export const tools = {
   // ---------- Sport ----------
   parametres_sport: {
     description:
-      "Lit les paramètres du programme sportif (façon de s'entraîner `mode` : programme / a_la_carte / mes_seances, rythme salle/boxe, jours, durée, matériel, objectif, niveau, poids de secours). Ce sont les réglages de l'admin. À lire avant de proposer quoi que ce soit : en mode a_la_carte ou mes_seances, ne pas pousser un programme.",
+      "Lit les réglages Sport : façon de s'entraîner `mode` (programme = ses séances posées sur la semaine ; mes_seances = on lance une de ses séances quand on peut), semaine type du programme (`seances_perso`), jours, durée, matériel, objectif, niveau, poids de secours, profil. Rien n'est généré par l'app : les séances et le programme sont ceux que l'utilisateur a créés.",
     input: z.object({}),
     output: ParametresSport,
   },
 
   regler_sport: {
     description:
-      "Modifie un ou plusieurs paramètres du programme sportif (ex. passer à 3 séances de salle, changer l'objectif). `mode` change la façon de s'entraîner : « programme » (semaines planifiées), « a_la_carte » (séance composée le jour même, voir seance_a_la_carte) ou « mes_seances » (ses propres séances, suivi de la progression) — le programme en cours n'est pas supprimé. Accepte aussi `profil` (réponses de l'onboarding : sexe, âge, taille, poids, objectifs, jours, durée, lieu, matériel, échéance, niveau, douleurs, choix nutrition, `preference_materiel` : mix / poids_libres / machines / poulies, `morpho` : mince / athletique / costaud / rond) — il est fusionné au profil existant et recalcule rythme, jours, durée, objectif, niveau, semaines et matériel ; si le choix nutrition est « ia » ou « saisie », la cible kcal et les protéines suivent. `onboarding` mémorise l'étape où reprendre. Ne régénère pas le programme : appeler generer_programme ensuite.",
+      "Modifie un ou plusieurs réglages Sport (durée d'une séance, matériel, objectif, niveau, poids de secours, `mode` : « programme » ou « mes_seances »). Accepte aussi `profil` (réponses de l'onboarding : sexe, âge, taille, poids, objectifs, jours, durée, lieu, matériel, niveau, douleurs, choix nutrition, `morpho`…) — il est fusionné au profil existant ; si le choix nutrition est « ia » ou « saisie », la cible kcal et les protéines suivent. `onboarding` mémorise l'étape où reprendre. Ne touche ni aux séances ni au programme : pour ça, creer_seance_perso, creer_programme, modifier_programme.",
     input: ParametresSport.partial(),
     output: ParametresSport,
   },
 
-  generer_programme: {
+  chercher_exercice: {
     description:
-      "Génère un programme complet (N semaines, blocs de 4 : progression puis décharge) à partir des paramètres et de la bibliothèque d'exercices, en suivant une méthode de référence choisie selon l'objectif et le niveau (voir lister_methodes ; `parametres.methode` en impose une). Les règles suivent les recommandations actuelles (une dizaine de séries par muscle et par semaine, charges progressives ; poids libres et machines se valent, donc le matériel préféré du profil oriente le choix ; la morphologie et les douleurs écartent les exercices mal adaptés) — avant de générer pour quelqu'un dont on ne connaît ni le matériel préféré ni la morphologie, les demander et les enregistrer avec regler_sport (profil). Remplace le programme actif à partir du premier jour (`debut`) : l'ancien s'arrête la veille, ses séances non faites (prévues, sautées, en cours) à partir de cette date sont remplacées — y compris celle du jour si debut = aujourd'hui ; avant cette date il continue ; les séances faites restent et ne sont pas doublées. Repasse la façon de s'entraîner en mode « programme ». Action lourde → confirmer avec l'utilisateur avant.",
-    input: z.object({
-      debut: z
-        .string()
-        .date()
-        .optional()
-        .describe(
-          "Premier jour souhaité (aujourd'hui possible). Un programme commence toujours un jour de séance : si ce jour n'en est pas un, le début passe au prochain jour de séance. Par défaut : le prochain jour de séance à partir de demain. Les séances de l'ancien programme sont remplacées à partir de ce jour.",
-        ),
-      parametres: ParametresSport.partial().optional().describe("Surcharges ponctuelles ; sinon les réglages enregistrés."),
-    }),
-    output: z.object({
-      programme_id: z.string().uuid(),
-      nb_seances: z.number(),
-      nb_exercices: z.number(),
-      debut: z.string(),
-      fin: z.string(),
-      methode: z.string().describe("Nom de la méthode suivie ; détail et sources par lister_methodes"),
-      avertissements: z.array(z.string()),
-    }),
-  },
-
-  lister_methodes: {
-    description:
-      "Les méthodes d'entraînement de référence sur lesquelles les programmes sont construits (double progression, progression linéaire, 5/3/1, sèche charges maintenues, endurance musculaire) : pour qui, ce qu'elles prescrivent, la règle de progression et leurs sources. `recommandee` = celle que le générateur prendrait pour le profil actuel (objectif + niveau). À appeler avant generer_programme pour expliquer le choix, ou pour en imposer une autre via parametres.methode si l'utilisateur le demande.",
-    input: z.object({}),
-    output: z.object({
-      recommandee: MethodeId,
-      methodes: z.array(
-        z.object({
-          id: MethodeId,
-          nom: z.string(),
-          pour: z.string(),
-          resume: z.string(),
-          progression: z.string(),
-          objectifs: z.array(z.string()),
-          niveaux: z.array(z.string()),
-          sources: z.array(z.object({ titre: z.string(), url: z.string() })),
-        }),
-      ),
-    }),
+      "Cherche dans la bibliothèque d'exercices (1 300 exercices animés) par nom — en anglais comme en salle (« bench press », « lat pulldown ») ou en français —, partie du corps et matériel. Les classiques sortent d'abord. À appeler pour obtenir les `exercice_id` avant creer_seance_perso ou modifier_seance_perso.",
+    input: RechercheExercice,
+    output: z.array(
+      z.object({
+        id: z.string(),
+        nom: z.string(),
+        nom_fr: z.string().nullable(),
+        partie_corps: z.string().nullable(),
+        muscles: z.array(z.string()),
+        equipement: z.string().nullable(),
+        compose: z.boolean(),
+        classique: z.boolean().describe("Exercice de référence, simple à installer"),
+        gif_url: z.string().nullable(),
+      }),
+    ),
   },
 
   seance_du_jour: {
@@ -219,7 +230,7 @@ export const tools = {
 
   recaler_programme: {
     description:
-      "Remet le programme d'aplomb après des séances manquées (prévues un jour passé, jamais commencées) : la plus ancienne prend le prochain créneau, les suivantes suivent dans l'ordre, le programme s'allonge d'autant. Rien n'est supprimé. Sans séance manquée, ne fait rien. L'app le fait toute seule à l'ouverture de Sport ; à appeler quand l'utilisateur dit qu'il a raté des séances.",
+      "Remet le programme d'aplomb après des séances manquées (prévues un jour passé, jamais commencées) : la plus ancienne prend le prochain créneau, les suivantes suivent dans l'ordre, le programme s'allonge d'autant. Rien n'est supprimé du programme. Sans séance manquée, ne fait rien. L'app le fait toute seule à l'ouverture de Sport ; à appeler quand l'utilisateur dit qu'il a raté des séances.",
     input: z.object({}),
     output: z.object({
       recalees: z.number(),
@@ -346,41 +357,24 @@ export const tools = {
     output: z.object({ remplaces: z.number(), ancien: z.string(), nouveau: z.string(), nom: z.string(), portee: z.enum(["seance", "programme"]) }),
   },
 
-  // ---------- Séance à la carte (sans programme) ----------
-  seance_a_la_carte: {
-    description:
-      "Compose une séance pour aujourd'hui (ou `jour`), hors programme : « je veux m'entraîner aujourd'hui » → demander le type (full, upper, lower, push, pull, legs) et, si besoin, la durée, puis appeler. Mêmes règles que le programme (classiques d'abord, matériel, niveau, douleurs, séries et reps selon l'objectif). La séance est posée ce jour-là, prête à démarrer (demarrer_seance). Elle ne plaît pas → rappeler avec `variante` + 1 (autre proposition, elle remplace la précédente) ou changer un exercice (equivalents_exercice puis remplacer_exercice, portée « seance »). Elle plaît → proposer de la garder avec enregistrer_seance_favorite. Refuse si une séance du programme est déjà prévue ce jour-là (la faire ou la reporter) ou si une séance est en cours. Une proposition jamais commencée disparaît le lendemain.",
-    input: SeanceALaCarte,
-    output: z.object({
-      seance_id: z.string().uuid(),
-      jour: z.string(),
-      type: z.string(),
-      titre: z.string(),
-      duree_min: z.number(),
-      variante: z.number(),
-      remplace: z.boolean().describe("Vrai si une proposition non commencée de ce jour a été remplacée"),
-      exercices: z.array(z.object({ exercice_id: z.string(), nom: z.string(), series: z.number(), reps: z.string(), repos_s: z.number() })),
-    }),
-  },
-
   enregistrer_seance_favorite: {
     description:
-      "Garde une séance dans « Mes séances » (favori) : ses exercices, séries, reps, repos et charges deviennent une séance perso réutilisable (à relancer avec planifier_seance_perso à une date). Pour une séance à la carte qui a plu, ou n'importe quelle séance qu'on veut refaire. `nom` facultatif (sinon le titre de la séance). Si elle vient déjà d'une séance perso, rend celle-ci (`deja`).",
+      "Garde une séance dans « Mes séances » (favori) : ses exercices, séries, reps, repos et charges deviennent une séance perso réutilisable (à relancer avec planifier_seance_perso à une date). Pour n'importe quelle séance qu'on veut refaire. `nom` facultatif (sinon le titre de la séance). Si elle vient déjà d'une séance perso, rend celle-ci (`deja`).",
     input: z.object({ seance_id: z.string().uuid(), nom: z.string().trim().min(1).max(60).optional() }),
     output: z.object({ modele_id: z.string().uuid(), nom: z.string(), nb_exercices: z.number(), deja: z.boolean() }),
   },
 
   annuler_seance: {
     description:
-      "Annule une séance hors programme pas encore commencée (proposition à la carte, séance perso posée une seule fois) : elle disparaît du jour. Une séance du programme ne s'annule pas, elle se reporte (deplacer_seance) ; une séance commencée ou faite reste dans l'historique.",
+      "Annule une séance hors programme pas encore commencée (séance perso posée une seule fois) : elle disparaît du jour. Une séance du programme ne s'annule pas, elle se reporte (deplacer_seance) ; une séance commencée ou faite reste dans l'historique.",
     input: z.object({ seance_id: z.string().uuid() }),
     output: z.object({ seance_id: z.string().uuid(), supprime: z.boolean() }),
   },
 
-  // ---------- Mes séances (séances perso) et modifier le programme ----------
+  // ---------- Mes séances (séances perso) et mon programme ----------
   lister_seances_perso: {
     description:
-      "Liste les séances personnalisées de l'utilisateur (« Mes séances ») : nom, type, exercices (id du référentiel, séries, reps, repos, charge), et les jours de la semaine où elles sont posées dans le programme.",
+      "Liste les séances de l'utilisateur (« Mes séances ») : nom, type, exercices (id du référentiel, séries, reps, repos, charge), et les jours de la semaine où elles sont posées dans le programme.",
     input: z.object({}),
     output: z.array(
       z.object({
@@ -396,7 +390,7 @@ export const tools = {
 
   creer_seance_perso: {
     description:
-      "Crée une séance personnalisée réutilisable (« Mes séances ») : nom, type (full, upper, lower, push, pull, legs, hiit, cardio, maison) et exercices du référentiel dans l'ordre (séries, reps, repos en s, charge facultative). Rester simple et efficace : 5 à 6 exercices classiques, faciles à installer (développé couché, rowing, tirage vertical, squat ou presse, soulevé de terre jambes tendues, curl, extension à la poulie…), gros mouvements d'abord ; pas de variantes exotiques (ballon, à un bras, à genoux, à plat ventre sur banc incliné) sauf demande explicite. Elle n'est pas planifiée : pour la mettre au programme, appeler planifier_seance_perso.",
+      "Crée une séance réutilisable (« Mes séances ») telle que l'utilisateur la décrit : nom, type (full, upper, lower, push, pull, legs, hiit, cardio, maison, boxe) et exercices du référentiel dans l'ordre (séries, reps, repos en s, charge facultative) — les `exercice_id` viennent de chercher_exercice. Une séance de boxe, de cardio ou de HIIT peut ne pas avoir d'exercices (consigne dans `notes`, durée au chrono). Ne rien inventer : demander ce qui manque. Elle n'est pas planifiée : pour la poser, creer_programme (semaine type) ou planifier_seance_perso.",
     input: ModeleSeanceEntree,
     output: z.object({ id: z.string().uuid(), nom: z.string(), nb_exercices: z.number(), duree_min: z.number() }),
   },
@@ -410,14 +404,14 @@ export const tools = {
 
   supprimer_seance_perso: {
     description:
-      "Supprime une séance personnalisée. Si elle était posée sur un jour de la semaine du programme, ce jour repasse en séance générée à partir d'aujourd'hui. Confirmer avant.",
+      "Supprime une séance personnalisée. Si elle était dans la semaine type du programme, elle en sort : ses séances à venir disparaissent, les autres jours ne bougent pas (un programme qui n'a plus aucune séance s'arrête). Confirmer avant.",
     input: z.object({ id: z.string().uuid() }),
     output: z.object({ id: z.string().uuid(), supprime: z.boolean() }),
   },
 
   planifier_seance_perso: {
     description:
-      "Met une séance personnalisée au planning : soit chaque semaine un jour donné (jour_semaine 0 = dimanche … 6 = samedi) à partir d'a_partir_de (aujourd'hui par défaut) dans le programme actif — elle remplace la séance générée ce jour-là ; soit une seule fois à une date (remplace la séance de salle non faite prévue ce jour). Demander « chaque semaine ou une fois ? » si ce n'est pas dit.",
+      "Met une séance personnalisée au planning : soit chaque semaine un jour donné (jour_semaine 0 = dimanche … 6 = samedi) à partir d'a_partir_de (aujourd'hui par défaut) dans le programme actif — elle entre dans la semaine type, à la place de la séance du même genre ce jour-là ; soit une seule fois à une date, avec ou sans programme (remplace la séance du même genre, non faite, prévue ce jour). Demander « chaque semaine ou une fois ? » si ce n'est pas dit.",
     input: z.object({
       modele_id: z.string().uuid(),
       jour_semaine: z.number().int().min(0).max(6).optional(),
@@ -435,11 +429,51 @@ export const tools = {
     }),
   },
 
+  creer_programme: {
+    description:
+      "Crée le programme de l'utilisateur à partir de ses propres séances : une semaine type (`seances` : quelle séance perso quel jour, 0 = dimanche … 6 = samedi) répétée `semaines` fois à partir de `debut` (aujourd'hui par défaut ; le programme commence au premier jour de séance). Les séances doivent exister (lister_seances_perso, sinon creer_seance_perso d'abord). Remplace le programme actif à partir de ce jour : l'ancien s'arrête la veille, ses séances non faites à partir de là disparaissent, les séances faites restent. Passe la façon de s'entraîner en mode « programme ». Confirmer avant.",
+    input: ProgrammeEntree,
+    output: z.object({
+      programme_id: z.string().uuid(),
+      nom: z.string(),
+      debut: z.string(),
+      fin: z.string(),
+      nb_seances: z.number(),
+      nb_exercices: z.number(),
+    }),
+  },
+
+  programme_actif: {
+    description:
+      "Le programme en cours : nom, début, fin, nombre de semaines, semaine type (séance perso par jour) et avancement (séances faites / prévues). `programme` est nul s'il n'y en a pas — proposer alors d'en créer un (creer_programme) ou de lancer une séance (planifier_seance_perso à une date).",
+    input: z.object({}),
+    output: z.object({
+      programme: z
+        .object({
+          id: z.string().uuid(),
+          nom: z.string(),
+          debut: z.string(),
+          fin: z.string().nullable(),
+          semaines: z.number(),
+          semaine_type: z.array(SeanceSemaine.extend({ nom: z.string(), type: z.string() })),
+          seances: z.object({ total: z.number(), faites: z.number(), a_venir: z.number() }),
+        })
+        .nullable(),
+    }),
+  },
+
   modifier_programme: {
     description:
-      "Modifie le programme actif sans en créer un nouveau : jours de salle (0 = dimanche … 6 = samedi), durée des séances, nombre de semaines (la fin suit), séances perso posées par jour de semaine. Les séances non démarrées à partir d'a_partir_de (aujourd'hui par défaut, jamais avant) sont reposées ; semaines, blocs et phases restent ceux du programme ; faites et en cours ne bougent pas. Pour changer d'objectif, c'est generer_programme. Confirmer avant.",
+      "Modifie le programme actif sans en créer un nouveau : nom, nombre de semaines (la fin suit), semaine type (`seances`, en entier : elle remplace l'ancienne). Les séances non démarrées à partir d'a_partir_de (aujourd'hui par défaut, jamais avant) sont reposées ; faites et en cours ne bougent pas. Confirmer avant.",
     input: ModificationProgramme,
-    output: z.object({ programme_id: z.string().uuid(), depuis: z.string(), fin: z.string(), nb_seances: z.number(), avertissements: z.array(z.string()) }),
+    output: z.object({ programme_id: z.string().uuid(), nom: z.string(), depuis: z.string(), fin: z.string(), nb_seances: z.number() }),
+  },
+
+  arreter_programme: {
+    description:
+      "Arrête le programme actif : ses séances à venir pas commencées disparaissent, les séances faites restent dans l'historique, les séances perso ne sont pas touchées. Sans programme actif, ne fait rien (`programme_id` nul). Confirmer avant.",
+    input: z.object({}),
+    output: z.object({ programme_id: z.string().uuid().nullable(), seances_supprimees: z.number() }),
   },
 
   reinitialiser_sport: {
@@ -497,15 +531,22 @@ export const tools = {
     output: z.object({ id: z.string().uuid(), supprime: z.boolean() }),
   },
 
-  // ---------- Nutrition : aliments, journal, recettes, suggestions ----------
+  // ---------- Nutrition : journal, et la base perso (aliments, recettes, repas enregistrés, favoris) ----------
   chercher_aliment: {
     description:
-      "Cherche un aliment dans la base (3 000 aliments génériques de la table CIQUAL de l'ANSES + produits de marque d'Open Food Facts) par nom (« skyr », « riz basmati cuit ») ou par code-barres. Rend les valeurs pour 100 g et la portion usuelle. À appeler avant ajouter_au_journal pour obtenir l'aliment_id.",
+      "Cherche un aliment dans la base (3 000 aliments génériques de la table CIQUAL de l'ANSES + produits de marque d'Open Food Facts + aliments perso) par nom (« skyr », « riz basmati cuit ») ou par code-barres. Rend les valeurs pour 100 g et la portion usuelle ; les favoris de l'utilisateur sortent d'abord. À appeler avant ajouter_au_journal, creer_recette ou creer_repas pour obtenir l'aliment_id. Introuvable → creer_aliment.",
     input: z.object({
       requete: z.string().trim().min(2).max(80).describe("Nom de l'aliment ou code-barres (8 à 14 chiffres)"),
       distant: z.boolean().default(true).describe("Interroger aussi Open Food Facts (produits de marque)"),
     }),
     output: z.object({ aliments: z.array(AlimentSortie), open_food_facts: z.enum(["consulte", "ignore", "indisponible"]) }),
+  },
+
+  creer_aliment: {
+    description:
+      "Ajoute un aliment perso à la base, avec ses valeurs pour 100 g (kcal, protéines, glucides, lipides, fibres) lues sur l'étiquette ou données par l'utilisateur — ne pas les inventer. Portion usuelle facultative (« 1 pot » = 150 g). Il se retrouve ensuite par chercher_aliment.",
+    input: AlimentEntree,
+    output: AlimentSortie,
   },
 
   journal_du_jour: {
@@ -548,7 +589,7 @@ export const tools = {
 
   ajouter_au_journal: {
     description:
-      "Note quelque chose de mangé : un aliment de la base (aliment_id de chercher_aliment + quantite_g), une recette (recette_id + portions) ou une saisie libre (libelle + kcal, et si possible prot / gluc / lip). Sans repas précisé, c'est le repas du moment. « J'ai mangé 150 g de skyr » → chercher_aliment puis cet outil.",
+      "Note quelque chose de mangé : un aliment de la base (aliment_id de chercher_aliment + quantite_g), une recette (recette_id + portions) ou une saisie libre (libelle + kcal, et si possible prot / gluc / lip). Sans repas précisé, c'est le repas du moment. « J'ai mangé 150 g de skyr » → chercher_aliment puis cet outil. Pour un repas enregistré entier : noter_repas.",
     input: EntreeJournal,
     output: z.object({
       id: z.string().uuid(),
@@ -584,26 +625,75 @@ export const tools = {
 
   lister_recettes: {
     description:
-      "Les recettes avec leurs macros par portion, les repas où elles ont leur place et leurs étiquettes (riche_proteines, avant_seance, apres_seance, seche, masse, leger, rapide, vegetarien, batch). `perso` et `utilisations` disent lesquelles sont « ses » recettes (créées par lui, ou déjà notées au journal). Filtrable par repas.",
-    input: z.object({ repas: Repas.optional() }),
+      "Les recettes de l'utilisateur (celles qu'il a créées, lui ou l'agent) : macros par portion, ingrédients, étapes, repas où elles ont leur place, favori, nombre de fois notées. Favoris d'abord. Filtrable par repas ou favoris seulement.",
+    input: z.object({ repas: Repas.optional(), favoris: z.boolean().optional().describe("true : seulement les favoris") }),
     output: z.array(RecetteSortie),
   },
 
-  suggerer_repas: {
+  creer_recette: {
     description:
-      "« Il me reste 300 kcal, je mange quoi ? » : pour un repas (celui du moment par défaut), calcule le budget de calories à partir de ce qu'il reste aujourd'hui et propose les recettes les mieux adaptées — au plus près du budget, en comblant les protéines manquantes, et selon le sport (glucides avant la séance, protéines après, léger en sèche, dense en prise de muscle). `budget_kcal` impose un budget précis.",
-    input: z.object({ jour: z.string().date().optional(), repas: Repas.optional(), budget_kcal: z.number().int().min(50).max(2000).optional() }),
-    output: z.object({
-      jour: z.string(),
-      repas: Repas,
-      libelle_repas: z.string(),
-      reste_kcal: z.number(),
-      reste_proteines: z.number(),
-      budget_kcal: z.number(),
-      sport: z.object({ objectif: z.string().nullable(), seance_a_venir: z.boolean(), seance_faite: z.boolean() }),
-      message: z.string(),
-      suggestions: z.array(RecetteSortie.extend({ portions: z.number(), raison: z.string() })),
-    }),
+      "Ajoute une recette à la base de l'utilisateur. Avec des `ingredients` (aliment_id de chercher_aliment + grammes pour toute la recette) et le nombre de `portions`, les macros par portion sont calculées ; sans ingrédients, donner les macros par portion à la main (kcal au moins). Étapes et étiquettes facultatives. Elle se note ensuite avec ajouter_au_journal (recette_id + portions).",
+    input: RecetteEntree,
+    output: RecetteSortie,
+  },
+
+  modifier_recette: {
+    description:
+      "Modifie une recette (seuls les champs donnés changent). De nouveaux `ingredients` (la liste entière) ou un autre nombre de `portions` recalculent les macros. Les lignes déjà notées au journal ne bougent pas.",
+    input: ModificationRecette,
+    output: RecetteSortie,
+  },
+
+  supprimer_recette: {
+    description: "Retire une recette de la base. Ce qui a déjà été noté au journal reste. Confirmer avant.",
+    input: z.object({ id: z.string().uuid() }),
+    output: z.object({ id: z.string().uuid(), supprime: z.boolean() }),
+  },
+
+  lister_repas: {
+    description:
+      "Les repas enregistrés de l'utilisateur (« Mes repas ») : un nom et plusieurs éléments (aliments, recettes, saisies libres) avec leurs macros, à noter d'un geste avec noter_repas. Favoris d'abord.",
+    input: z.object({ favoris: z.boolean().optional().describe("true : seulement les favoris") }),
+    output: z.array(RepasEnregistreSortie),
+  },
+
+  creer_repas: {
+    description:
+      "Enregistre un repas réutilisable (« mon petit-déj habituel ») : soit ses `elements` (aliment_id + quantite_g, recette_id + portions, ou libelle + kcal), soit `depuis` = ce qui a été noté au journal tel jour à tel repas. `repas` = le repas où il sera noté par défaut. Ne note rien au journal : pour ça, noter_repas.",
+    input: RepasEnregistreEntree,
+    output: RepasEnregistreSortie,
+  },
+
+  modifier_repas: {
+    description: "Modifie un repas enregistré : nom, repas habituel, favori, ou `elements` (la liste entière, elle remplace l'ancienne).",
+    input: ModificationRepasEnregistre,
+    output: RepasEnregistreSortie,
+  },
+
+  supprimer_repas: {
+    description: "Supprime un repas enregistré. Ce qui a déjà été noté au journal reste. Confirmer avant.",
+    input: z.object({ id: z.string().uuid() }),
+    output: z.object({ id: z.string().uuid(), supprime: z.boolean() }),
+  },
+
+  noter_repas: {
+    description:
+      "Note un repas enregistré au journal : tous ses éléments d'un coup, au jour donné (aujourd'hui par défaut) et au repas donné (par défaut son repas habituel, sinon le repas du moment). « J'ai pris mon petit-déj habituel » → lister_repas puis cet outil.",
+    input: EntreeNoterRepas,
+    output: z.object({ jour: z.string(), repas: Repas, nom: z.string(), lignes: z.number(), kcal: z.number() }),
+  },
+
+  marquer_favori: {
+    description:
+      "Met en favori (ou retire, favori=false) un aliment, une recette ou un repas enregistré. Les favoris sortent en premier dans les recherches et les listes, et dans l'écran d'ajout de l'app.",
+    input: EntreeFavori,
+    output: z.object({ genre: z.enum(["aliment", "recette", "repas"]), id: z.string(), favori: z.boolean() }),
+  },
+
+  lister_favoris: {
+    description: "Tous les favoris Nutrition de l'utilisateur : aliments, recettes et repas enregistrés.",
+    input: z.object({}),
+    output: z.object({ aliments: z.array(AlimentSortie), recettes: z.array(RecetteSortie), repas: z.array(RepasEnregistreSortie) }),
   },
 
   // ---------- Entreprise (SASU) — Tiime en lecture seule, ADR 0010 ----------
@@ -673,9 +763,12 @@ export type ToolOutput<T extends ToolName> = z.infer<(typeof tools)[T]["output"]
 
 /** Outils dont l'exécution exige une confirmation explicite de l'utilisateur (actions irréversibles ou vers l'extérieur). */
 export const toolsAvecConfirmation: ReadonlySet<string> = new Set([
-  "generer_programme",
+  "creer_programme",
   "modifier_programme",
+  "arreter_programme",
   "supprimer_seance_perso",
+  "supprimer_recette",
+  "supprimer_repas",
   "supprimer_defi",
   "reinitialiser_sport",
   // phase 1+ : "valider_courses", "envoyer_document", "creer_evenement"

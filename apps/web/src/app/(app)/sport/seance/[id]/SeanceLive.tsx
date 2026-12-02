@@ -8,8 +8,7 @@ import { Icon } from "@/components/Icon";
 import { DESSIN_EN_VIGNETTE } from "@/components/DemoDessin";
 import { IllustrationExercice } from "@/components/IllustrationExercice";
 import { Toast } from "@/components/Toast";
-import { TypeSeanceLibre } from "@kvalia/core";
-import { annulerSeanceAction, chrono, cocher, composerSeanceAction, demarrer, garderSeanceAction, terminer } from "../../actions";
+import { annulerSeanceAction, chrono, cocher, demarrer, garderSeanceAction, terminer } from "../../actions";
 import { type Apercu, FicheExercice, type Repos } from "./FicheExercice";
 import { FeuilleVideo, type Video } from "./FeuilleVideo";
 import { formatChrono, useMaintenant } from "./temps";
@@ -55,13 +54,10 @@ export type SeanceVue = {
   /** Jour passé : une séance non démarrée ne peut plus l'être (règle du jour J). */
   estPassee: boolean;
   type: string;
-  /** Hors programme (à la carte, séance perso lancée une fois) : on peut en demander une autre, la garder, l'annuler. */
+  /** Hors programme (séance perso lancée une fois) : on peut la garder ou l'annuler. */
   libre: boolean;
   /** Séance perso (« Mes séances ») dont elle vient, ou qu'elle est devenue une fois gardée. */
   modeleId: string | null;
-  /** Numéro de la proposition à la carte (0 = la première). */
-  variante: number;
-  dureeVisee: number | null;
 };
 type Props = { seance: SeanceVue; exercices: ExoVue[] };
 
@@ -192,22 +188,9 @@ export function SeanceLive({ seance: initiale, exercices }: Props) {
     });
   }
 
-  // Séance à la carte pas encore commencée : autre proposition, favori, annulation (outils du noyau).
+  // Séance hors programme pas encore commencée : favori, annulation (outils du noyau).
   const proposition = seance.libre && seance.etat === "prevue" && !seance.estPassee;
-  const typeLibre = TypeSeanceLibre.safeParse(seance.type);
-  const peutProposer = proposition && !initiale.modeleId && typeLibre.success;
 
-  function autreProposition() {
-    if (!typeLibre.success || occupe) return;
-    setOccupe(true);
-    start(async () => {
-      const v = seance.variante + 1;
-      const r = await composerSeanceAction({ type: typeLibre.data, duree_min: seance.dureeVisee ?? undefined, jour: seance.jour, variante: v });
-      setOccupe(false);
-      if (!r.ok) return setToast({ message: r.erreur });
-      router.replace(`/sport/seance/${r.valeur.seance_id}?v=${v}${seance.dureeVisee ? `&d=${seance.dureeVisee}` : ""}`);
-    });
-  }
   function garder() {
     setOccupe(true);
     start(async () => {
@@ -333,21 +316,10 @@ export function SeanceLive({ seance: initiale, exercices }: Props) {
           </button>
         )}
 
-        {/* Proposition à la carte : ça plaît → démarrer ; sinon une autre, ou un exercice à changer en le touchant. */}
+        {/* Séance posée une seule fois : la garder dans ses séances, ou l'annuler. */}
         {proposition && (
-          <section className="flex flex-col gap-[var(--stack-sm)]" aria-label="Ajuster la proposition">
-            {peutProposer && (
-              <p className="px-[var(--inline-xs)] type-body-sm text-fg-secondary">
-                Ça te plaît ? Démarre. Sinon, touche un exercice pour le remplacer, ou demande une autre proposition.
-              </p>
-            )}
+          <section className="flex flex-col gap-[var(--stack-sm)]" aria-label="Séance hors programme">
             <div className="flex gap-[var(--inline-sm)]">
-              {peutProposer && (
-                <button type="button" onClick={autreProposition} disabled={occupe} className="kv-btn kv-btn-secondary kv-btn-md flex-1">
-                  <Icon name="refresh" size={18} />
-                  <span className="kv-btn-label">{occupe ? "…" : "Une autre"}</span>
-                </button>
-              )}
               <button
                 type="button"
                 onClick={() => setFeuille("garder")}

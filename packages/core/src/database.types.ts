@@ -86,6 +86,32 @@ export type Database = {
         }
         Relationships: []
       }
+      aliments_favoris: {
+        Row: {
+          aliment_id: string
+          created_at: string
+          user_id: string
+        }
+        Insert: {
+          aliment_id: string
+          created_at?: string
+          user_id: string
+        }
+        Update: {
+          aliment_id?: string
+          created_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "aliments_favoris_aliment_id_fkey"
+            columns: ["aliment_id"]
+            isOneToOne: false
+            referencedRelation: "aliments"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       appels_outils: {
         Row: {
           canal: Database["public"]["Enums"]["canal"]
@@ -1357,6 +1383,7 @@ export type Database = {
           conservation_jours: number | null
           created_at: string
           etapes: string[]
+          favori: boolean
           fibres: number | null
           gluc: number | null
           id: string
@@ -1383,6 +1410,7 @@ export type Database = {
           conservation_jours?: number | null
           created_at?: string
           etapes?: string[]
+          favori?: boolean
           fibres?: number | null
           gluc?: number | null
           id?: string
@@ -1409,6 +1437,7 @@ export type Database = {
           conservation_jours?: number | null
           created_at?: string
           etapes?: string[]
+          favori?: boolean
           fibres?: number | null
           gluc?: number | null
           id?: string
@@ -1438,6 +1467,39 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      repas_enregistres: {
+        Row: {
+          created_at: string
+          elements: Json
+          favori: boolean
+          id: string
+          nom: string
+          repas: string | null
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          elements?: Json
+          favori?: boolean
+          id?: string
+          nom: string
+          repas?: string | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          elements?: Json
+          favori?: boolean
+          id?: string
+          nom?: string
+          repas?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
       }
       regles_categorisation: {
         Row: {

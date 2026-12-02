@@ -91,7 +91,7 @@ export default async function Page({ searchParams }: Props) {
   const reste = bilan.cible - bilan.consomme;
   const etapesOnboarding = 15;
   const defisDuJour = defis.filter((d) => d.du_jour);
-  // Façon de s'entraîner (ADR 0021) : sans programme à suivre, l'accueil propose de choisir sa séance du jour.
+  // Façon de s'entraîner (ADR 0021, 0022) : sans programme à suivre, l'accueil propose de lancer une de ses séances.
   const suitProgramme = params.mode === "programme";
   const sansProgrammePret = !programme && !!ob?.termine && suitProgramme;
   const choisirSeance = seances.length === 0 && jour === auj && !suitProgramme && (!!ob?.termine || !!programme);
@@ -107,7 +107,7 @@ export default async function Page({ searchParams }: Props) {
       pied={
         sansProgrammePret ? (
           <Link href="/sport/programme/nouveau" className="kv-btn kv-btn-primary kv-btn-xl kv-btn-block">
-            <Icon name="auto_awesome" size={20} /> <span className="kv-btn-label">Créer mon programme</span>
+            <Icon name="add" size={20} /> <span className="kv-btn-label">Créer mon programme</span>
           </Link>
         ) : undefined
       }
@@ -172,7 +172,7 @@ export default async function Page({ searchParams }: Props) {
             <ReporterSeance key={s.id} seance={{ id: s.id, titre: s.titre, jour: s.jour }} aujourdhui={auj} occupes={occupes} />
           ))}
 
-        {choisirSeance && <TicketLibre mode={params.mode} faites={defi.faites} nbSeances={nbMesSeances ?? 0} />}
+        {choisirSeance && <TicketLibre faites={defi.faites} nbSeances={nbMesSeances ?? 0} />}
 
         {seances.length === 0 && programme && !choisirSeance && (
           <TicketRepos prochaine={prochaine} semaine={{ faites: defi.faites, total: defi.total }} semaineNo={dansProgramme ? pos.semaine : null} />
@@ -180,11 +180,11 @@ export default async function Page({ searchParams }: Props) {
         {seances.length === 0 && programme && prochaine && jour === auj && (
           <FaireAujourdhui seance={{ id: prochaine.id, titre: prochaine.titre, jour: prochaine.jour }} aujourdhui={auj} />
         )}
-        {/* Jour de repos du programme, mais envie de bouger : une séance à la carte, sans toucher au programme. */}
+        {/* Jour de repos du programme, mais envie de bouger : une de mes séances, sans toucher au programme. */}
         {seances.length === 0 && programme && suitProgramme && jour === auj && (
           <Link href="/sport/aujourdhui" className="tap flex items-center justify-center gap-[var(--inline-sm)] type-label-md text-fg-secondary">
             <Icon name="tune" size={18} />
-            Ou composer une autre séance
+            Ou lancer une de mes séances
           </Link>
         )}
 
@@ -237,7 +237,7 @@ export default async function Page({ searchParams }: Props) {
         {sansProgrammePret && (
           <section className="flex flex-col gap-[var(--stack-sm)] rounded-[var(--radius-card)] border border-dashed border-line-strong p-[var(--inset-lg)]">
             <p className="type-title-lg">Pas de programme actif</p>
-            <p className="type-body-sm text-fg-secondary">Ton profil est prêt : crée un programme, ou entraîne-toi à la carte dès aujourd’hui.</p>
+            <p className="type-body-sm text-fg-secondary">Ton profil est prêt : crée ton programme à partir de tes séances, ou lance-en une dès aujourd’hui.</p>
             <Link href="/sport/aujourdhui" className="kv-btn kv-btn-secondary kv-btn-lg self-start">
               <span className="kv-btn-label">S’entraîner aujourd’hui</span>
             </Link>

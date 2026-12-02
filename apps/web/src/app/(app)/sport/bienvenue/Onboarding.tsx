@@ -1,12 +1,11 @@
 "use client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState, useTransition } from "react";
-import { CHOIX_MODE, CHOIX_PREFERENCE_MATERIEL, type ModeSport, type ParametresSport } from "@kvalia/core";
+import { useMemo, useState, useTransition } from "react";
+import { CHOIX_MODE, type ModeSport, type ParametresSport } from "@kvalia/core";
 import { Icon } from "@/components/Icon";
 import { LigneChoix, TuileChoix } from "@/components/kv/Choix";
 import { Ground } from "@/components/kv/Ground";
-import { ChoixDate } from "@/components/kv/ChoixDate";
 import { CurseurMorpho } from "@/components/kv/CurseurMorpho";
 import { WheelPicker } from "@/components/kv/WheelPicker";
 import { passerOnboarding, sauverOnboarding, terminerOnboarding } from "../actions";
@@ -61,7 +60,7 @@ const NUTRITION = [
   { id: "saisie", t: "Je saisis ce que je mange", d: "L’app fait les comptes" },
   { id: "plus_tard", t: "Plus tard", d: "Les cibles restent actives" },
 ] as const;
-/** Lundi d'abord à l'écran ; stockage en 0 = dimanche (comme le générateur). */
+/** Lundi d'abord à l'écran ; stockage en 0 = dimanche (comme les réglages). */
 const LETTRES = ["L", "M", "M", "J", "V", "S", "D"];
 const NOMS_JOURS = ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"];
 const versJs = (i: number) => (i + 1) % 7;
@@ -86,17 +85,7 @@ const Q: Record<number, { sur: string; titre: string; sous: string }> = {
     titre: "Tu te décrirais comment ?",
     sous: "Le poids seul ne dit rien : ça ajuste tes calories, tes protéines et le choix des exercices.",
   },
-  16: { sur: "Matériel préféré", titre: "Tu préfères quel matériel ?", sous: "Les résultats sont les mêmes : on prend ce que tu aimes utiliser." },
-  14: { sur: "Démarrage", titre: "Quand commencer ?", sous: "Ton premier jour de séance. Si aujourd’hui en est un, tu peux démarrer tout de suite." },
 };
-const ETAPES_GENERATION = [
-  "Profil et dépense de base",
-  "Objectifs et priorités",
-  "Placement des séances et du matériel",
-  "Charges de départ et progression",
-  "Phases jusqu’à l’échéance",
-];
-
 type Etat = {
   mode: ModeSport;
   sexe: "homme" | "femme";
@@ -180,33 +169,18 @@ const toggle = <T,>(liste: T[], x: T) => (liste.includes(x) ? liste.filter((y) =
 
 type Resultat = Awaited<ReturnType<typeof terminerOnboarding>>;
 
-export function Onboarding({ profil, mode, etape: etapeInitiale, aujourdhui }: { profil: Profil; mode: ModeSport; etape: number; aujourdhui: string }) {
+export function Onboarding({ profil, mode, etape: etapeInitiale }: { profil: Profil; mode: ModeSport; etape: number }) {
   const router = useRouter();
   const [a, setA] = useState<Etat>(() => depuisProfil(profil, mode));
   const [ecran, setEcran] = useState<"accueil" | "question" | "generation" | "pret">(etapeInitiale > 0 ? "question" : "accueil");
   const [etape, setEtape] = useState(etapeInitiale > 0 ? etapeInitiale : 17);
-  const [gen, setGen] = useState(0);
   const [resultat, setResultat] = useState<Resultat | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
   const [, demarrer] = useTransition();
   const maj = <K extends keyof Etat>(k: K, v: Etat[K]) => setA((x) => ({ ...x, [k]: v }));
-  // « Quand commencer ? » : jours de séance cochés (0 = dimanche) ; par défaut le premier à partir d'aujourd'hui.
-  const joursSeance = a.jours.flatMap((on, i) => (on ? [versJs(i)] : []));
-  const [debutVoulu, setDebutVoulu] = useState<string | null>(null);
-  const premierJour = (() => {
-    for (let i = 0; i < 7; i++) {
-      const d = new Date(aujourdhui + "T12:00:00Z");
-      d.setUTCDate(d.getUTCDate() + i);
-      if (joursSeance.includes(d.getUTCDay())) return d.toISOString().slice(0, 10);
-    }
-    return aujourdhui;
-  })();
-  const debutValide =
-    debutVoulu && joursSeance.includes(new Date(debutVoulu + "T12:00:00Z").getUTCDay()) && debutVoulu >= aujourdhui ? debutVoulu : premierJour;
-
   // Étapes conditionnelles : poids cible si sèche / prise de muscle (ou aucun choix), matériel si la maison est concernée.
-  // La façon de s'entraîner d'abord : seul un programme a besoin des jours, de l'échéance et d'une date de départ ;
-  // avec ses propres séances, ni durée ni matériel préféré à demander.
+  // La façon de s'entraîner d'abord : seul un programme a besoin des jours et de l'échéance. Rien n'est généré à la
+  // fin : les séances et le programme se créent ensuite, à la main ou avec l'agent.
   const etapes = useMemo(() => {
     const programme = a.mode === "programme";
     const l = [17, 1, 2, 15, 3, 4];
@@ -215,11 +189,8 @@ export function Onboarding({ profil, mode, etape: etapeInitiale, aujourdhui }: {
     if (a.mode !== "mes_seances") l.push(7);
     l.push(8);
     if (a.lieu !== "salle") l.push(9);
-    // Matériel préféré : seulement s'il y a le choix (une salle) et que l'app compose des séances.
-    if (a.lieu !== "maison" && a.mode !== "mes_seances") l.push(16);
     if (programme) l.push(10);
     l.push(11, 12, 13);
-    if (programme) l.push(14);
     return l;
   }, [a.mode, a.objectifs, a.lieu]);
   const idx = Math.max(0, etapes.indexOf(etape));
@@ -237,24 +208,16 @@ export function Onboarding({ profil, mode, etape: etapeInitiale, aujourdhui }: {
   const diff = a.seances - placesJours;
   const bloque = (etape === 15 && !a.morpho) || (etape === 4 && a.objectifs.length === 0) || (etape === 6 && diff !== 0) || (etape === 13 && !a.nutrition);
 
-  // Animation de génération : on avance les 5 lignes pendant que le serveur génère.
-  useEffect(() => {
-    if (ecran !== "generation") return;
-    const t = setInterval(() => setGen((g) => Math.min(ETAPES_GENERATION.length, g + 1)), 850);
-    return () => clearInterval(t);
-  }, [ecran]);
-
   const profilCourant = () => versProfil({ ...a, cible });
   function suivant() {
     if (bloque) return;
     if (derniere) {
       setEcran("generation");
-      setGen(0);
       setErreur(null);
-      terminerOnboarding(profilCourant(), etape, a.mode, a.mode === "programme" ? debutValide : undefined)
+      terminerOnboarding(profilCourant(), etape, a.mode)
         .then(setResultat)
         .catch(() => {
-          setErreur("La génération n’a pas abouti. Réessaie, tes réponses sont gardées.");
+          setErreur("L’enregistrement n’a pas abouti. Réessaie, tes réponses sont gardées.");
           setEcran("question");
         });
       return;
@@ -281,9 +244,8 @@ export function Onboarding({ profil, mode, etape: etapeInitiale, aujourdhui }: {
     });
   }
 
-  // Le plan s'affiche quand le serveur a répondu ET que l'animation est allée au bout.
-  const vue = ecran === "generation" && resultat && (!resultat.programme || gen >= ETAPES_GENERATION.length) ? "pret" : ecran;
-  const plan = resultat?.programme ?? null;
+  const vue = ecran === "generation" && resultat ? "pret" : ecran;
+  const programme = a.mode === "programme";
   const pct = Math.round(((idx + 1) / etapes.length) * 100);
   const q = Q[etape];
 
@@ -316,7 +278,7 @@ export function Onboarding({ profil, mode, etape: etapeInitiale, aujourdhui }: {
                   <span className="text-fg-secondary">À ta façon.</span>
                 </h1>
                 <p className="mt-[var(--stack-lg)] type-body-lg text-fg-secondary">
-                  Un programme à suivre, une séance composée le jour même, ou tes propres séances : tu choisis, l’app suit.
+                  Un programme à suivre ou tes séances quand tu peux : tu choisis, l’app suit.
                 </p>
                 <div className="mt-[var(--stack-xl)] flex justify-between border-t border-line-default pt-[var(--stack-md)] kv-mono">
                   <span>{etapes.length} questions</span>
@@ -606,23 +568,6 @@ export function Onboarding({ profil, mode, etape: etapeInitiale, aujourdhui }: {
                 )}
 
                 {etape === 15 && <CurseurMorpho valeur={a.morpho} onChange={(m) => maj("morpho", m)} />}
-                {etape === 16 && (
-                  <div role="radiogroup" aria-label="Matériel préféré">
-                    {CHOIX_PREFERENCE_MATERIEL.map((o) => (
-                      <LigneChoix key={o.id} titre={o.titre} description={o.aide} actif={a.preference === o.id} onClick={() => maj("preference", o.id)} />
-                    ))}
-                  </div>
-                )}
-                {etape === 14 && (
-                  <ChoixDate
-                    valeur={debutValide}
-                    onChange={setDebutVoulu}
-                    aujourdhui={aujourdhui}
-                    titre="Premier jour du programme"
-                    joursAutorises={joursSeance}
-                  />
-                )}
-
                 {etape === 13 && (
                   <div role="radiogroup" aria-label="Nutrition">
                     {NUTRITION.map((o) => (
@@ -634,91 +579,32 @@ export function Onboarding({ profil, mode, etape: etapeInitiale, aujourdhui }: {
 
               <div className="sticky bottom-0 pb-[calc(max(env(safe-area-inset-bottom),var(--stack-md))+var(--stack-sm))] pt-[var(--stack-lg)]">
                 <button type="button" onClick={suivant} disabled={bloque} className="kv-btn kv-btn-primary kv-btn-xl kv-btn-block">
-                  <span className="kv-btn-label">{!derniere ? "Continuer" : a.mode === "programme" ? "Générer mon plan" : "Terminer"}</span>
+                  <span className="kv-btn-label">{derniere ? "Terminer" : "Continuer"}</span>
                 </button>
               </div>
             </>
           )}
 
-          {vue === "generation" && a.mode !== "programme" && (
+          {vue === "generation" && (
             <div className="flex flex-1 flex-col justify-center gap-[var(--stack-md)]" aria-live="polite">
               <span className="kv-overline">Un instant</span>
               <h1 className="type-display-lg">On prépare ton espace.</h1>
             </div>
           )}
 
-          {vue === "generation" && a.mode === "programme" && (
-            <div className="flex flex-1 flex-col justify-center gap-[var(--stack-xl)] py-[var(--stack-2xl)]" aria-live="polite">
-              <span className="kv-overline">Génération</span>
-              <h1 className="type-display-lg">
-                On construit
-                <br />
-                ton plan.
-              </h1>
-              <div className="h-1 overflow-hidden rounded-[var(--radius-xs)] bg-divider-default" aria-hidden>
-                <div
-                  className="h-full bg-action-primary transition-[width] duration-[var(--duration-slow)]"
-                  style={{ width: `${(gen / ETAPES_GENERATION.length) * 100}%` }}
-                />
-              </div>
-              <ol>
-                {ETAPES_GENERATION.map((t, i) => (
-                  <li
-                    key={t}
-                    className={`flex items-center gap-[var(--inline-lg)] border-b border-line-default py-[var(--control-inset-md)] ${i < gen ? "text-fg-secondary" : i === gen ? "text-fg-primary" : "text-fg-disabled"}`}
-                  >
-                    <span className="kv-mono">{pad(i + 1)}</span>
-                    <span className="flex-1 type-label-lg">{t}</span>
-                    {i < gen && <Icon name="check" size={18} className="text-icon-action" />}
-                  </li>
-                ))}
-              </ol>
-            </div>
-          )}
-
           {vue === "pret" && resultat && (
             <div className="flex flex-1 flex-col gap-[var(--stack-xl)] pt-[var(--page-content-top-xs)]">
-              <span className="kv-overline">{plan ? "Ton plan est prêt" : "C’est prêt"}</span>
+              <span className="kv-overline">C’est prêt</span>
               <h1 className="text-[56px] font-black leading-[0.9] tracking-[-0.065em]">
-                {plan ? (
-                  <>
-                    {a.seances} séance{a.seances > 1 ? "s" : ""}
-                    <br />
-                    <span className="text-fg-action">par sem.</span>
-                  </>
-                ) : a.mode === "a_la_carte" ? (
-                  <>
-                    Quand
-                    <br />
-                    <span className="text-fg-action">tu veux.</span>
-                  </>
-                ) : (
-                  <>
-                    Tes séances,
-                    <br />
-                    <span className="text-fg-action">ton suivi.</span>
-                  </>
-                )}
+                Tes séances,
+                <br />
+                <span className="text-fg-action">{programme ? "ton programme." : "ton suivi."}</span>
               </h1>
               <p className="type-body-md text-fg-secondary">
-                {plan
-                  ? `${a.taille} cm · ${virgule(a.poids)} → ${virgule(cible)} kg · ${a.duree} min par séance`
-                  : a.mode === "a_la_carte"
-                    ? "Le jour où tu t’entraînes, choisis un type de séance : l’app la compose, tu ajustes, tu démarres. Celles qui te plaisent se gardent."
-                    : "Crée tes séances une fois, lance-les quand tu veux : charges, records et progression se notent tout seuls."}
+                {programme
+                  ? "Crée tes séances, pose-les sur la semaine : ton programme, c’est toi qui le construis. Charges, records et progression se notent tout seuls."
+                  : "Crée tes séances une fois, lance-les quand tu veux : charges, records et progression se notent tout seuls."}
               </p>
-              {plan && (
-                <div className="grid grid-cols-7 gap-[var(--inline-xs)]" aria-label="Semaine type">
-                  {LETTRES.map((l, i) => (
-                    <div key={NOMS_JOURS[i]} className="flex flex-col items-center gap-[var(--stack-xs)]">
-                      <span
-                        className={`block h-10 w-full rounded-[var(--radius-md)] ${a.jours[i] ? "bg-action-primary" : "border border-dashed border-line-strong"}`}
-                      />
-                      <span className="kv-mono">{l}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
               <dl className="flex flex-col">
                 {(
                   [
@@ -744,12 +630,6 @@ export function Onboarding({ profil, mode, etape: etapeInitiale, aujourdhui }: {
                         .filter(Boolean)
                         .join(" + "),
                     ],
-                    plan
-                      ? [
-                          "Programme",
-                          `${plan.semaines} semaines · dès le ${new Date(plan.debut + "T12:00:00").toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" })}`,
-                        ]
-                      : null,
                   ] as Array<[string, string] | null>
                 )
                   .filter((x): x is [string, string] => x !== null)
@@ -765,40 +645,15 @@ export function Onboarding({ profil, mode, etape: etapeInitiale, aujourdhui }: {
               </dl>
               {/* CTA collés en bas : visibles même quand le récapitulatif dépasse l'écran (petits iPhone). */}
               <div className="sticky bottom-0 mt-auto flex flex-col items-center gap-[var(--stack-md)] bg-surface-page/85 pb-[calc(max(env(safe-area-inset-bottom),var(--stack-md))+var(--stack-sm))] pt-[var(--stack-md)] backdrop-blur-md">
-                {plan?.premiere && plan.premiere.jour === aujourdhui && (
-                  <Link href={`/sport/seance/${plan.premiere.id}`} className="kv-btn kv-btn-primary kv-btn-xl kv-btn-block kv-btn-has-end">
-                    <span className="kv-btn-label">Démarrer ma séance du jour</span>
-                    <span className="kv-btn-end">
-                      <Icon name="play_arrow" size={22} filled />
-                    </span>
-                  </Link>
-                )}
-                {plan ? (
-                  <Link
-                    href="/sport/programme"
-                    className={`kv-btn kv-btn-xl kv-btn-block kv-btn-has-end ${plan.premiere && plan.premiere.jour === aujourdhui ? "kv-btn-tertiary" : "kv-btn-primary"}`}
-                  >
-                    <span className="kv-btn-label">Voir mon programme</span>
-                    <span className="kv-btn-end">
-                      <Icon name="arrow_forward" size={22} />
-                    </span>
-                  </Link>
-                ) : (
-                  <>
-                    <Link
-                      href={a.mode === "a_la_carte" ? "/sport/aujourdhui" : "/sport/ma-seance/nouvelle"}
-                      className="kv-btn kv-btn-primary kv-btn-xl kv-btn-block kv-btn-has-end"
-                    >
-                      <span className="kv-btn-label">{a.mode === "a_la_carte" ? "M’entraîner maintenant" : "Créer ma première séance"}</span>
-                      <span className="kv-btn-end">
-                        <Icon name="arrow_forward" size={22} />
-                      </span>
-                    </Link>
-                    <Link href="/sport" className="kv-btn kv-btn-tertiary kv-btn-xl kv-btn-block">
-                      <span className="kv-btn-label">Aller à l’accueil</span>
-                    </Link>
-                  </>
-                )}
+                <Link href="/sport/ma-seance/nouvelle" className="kv-btn kv-btn-primary kv-btn-xl kv-btn-block kv-btn-has-end">
+                  <span className="kv-btn-label">Créer ma première séance</span>
+                  <span className="kv-btn-end">
+                    <Icon name="arrow_forward" size={22} />
+                  </span>
+                </Link>
+                <Link href="/sport" className="kv-btn kv-btn-tertiary kv-btn-xl kv-btn-block">
+                  <span className="kv-btn-label">Aller à l’accueil</span>
+                </Link>
                 <button
                   type="button"
                   onClick={() => {

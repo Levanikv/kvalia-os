@@ -1,6 +1,6 @@
 # 0016 — Sport : des exercices classiques, simples à installer — pas de farfelus
 
-**Date** : 25 nov. 2026 · **Statut** : acceptée · Complète [0007](0007-generateur-deterministe.md) et [0011](0011-programme-fonde-sur-les-preuves.md)
+**Date** : 25 nov. 2026 · **Statut** : acceptée, révisée par [0022](0022-sport-nutrition-sans-generation.md) (les classiques ne servent plus qu'à classer la recherche et les équivalents) · Complète [0007](0007-generateur-deterministe.md) et [0011](0011-programme-fonde-sur-les-preuves.md)
 
 ## Contexte
 

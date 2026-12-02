@@ -5,15 +5,15 @@ import { aujourdhui, session } from "@/lib/session";
 import { demo, chargerSeance, kcalPrevues, libelleFocus, libellePartie, libelleType, nomAffiche, positionProgramme } from "../../lib";
 import { SeanceLive, type ExoVue, type SeanceVue } from "./SeanceLive";
 
-type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ v?: string; d?: string }> };
+type Props = { params: Promise<{ id: string }> };
 
 /**
  * Séance (workflow « Home workflow » du Figma) : avant départ (chrono 0:00, « Démarrer »), en cours (chrono, exercice
  * en cours, séries et repos dans la fiche, pause), terminer (exercices ratés → ressenti → fin de séance), résumé
  * quand elle est faite, aperçu en lecture seule pour un autre jour.
  */
-export default async function Page({ params, searchParams }: Props) {
-  const [{ id }, sp] = await Promise.all([params, searchParams]);
+export default async function Page({ params }: Props) {
+  const { id } = await params;
   const { supabase, user } = await session();
   const [seance, p] = await Promise.all([chargerSeance(supabase, id), parametresSport(supabase, user.id)]);
   if (!seance) notFound();
@@ -93,11 +93,9 @@ export default async function Page({ params, searchParams }: Props) {
     estAujourdhui: seance.jour === aujourdhui(),
     estPassee: seance.jour < aujourdhui(),
     type: seance.type,
-    // Hors programme : séance à la carte ou séance perso lancée une fois (ADR 0021).
+    // Hors programme : séance perso lancée une fois.
     libre: !seance.programme_id,
     modeleId: seance.modele_id,
-    variante: Math.max(0, Math.min(98, Number.parseInt(sp.v ?? "0", 10) || 0)),
-    dureeVisee: Number.parseInt(sp.d ?? "", 10) || null,
   };
 
   return (

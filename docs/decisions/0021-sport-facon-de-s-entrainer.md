@@ -1,6 +1,6 @@
 # 0021 — Sport : l'app s'adapte à la façon de s'entraîner (programme, à la carte, mes séances)
 
-**Date** : 26 nov. 2026 · **Statut** : acceptée · **Précise [0002](0002-agent-first-noyau-unique.md)** (le noyau unique et le contrat d'outils restent ; c'est le produit qui n'est plus « IA d'abord »)
+**Date** : 26 nov. 2026 · **Statut** : acceptée, révisée par [0022](0022-sport-nutrition-sans-generation.md) (deux modes : programme, mes séances ; plus de séance composée par l'app) · **Précise [0002](0002-agent-first-noyau-unique.md)** (le noyau unique et le contrat d'outils restent ; c'est le produit qui n'est plus « IA d'abord »)
 
 ## Contexte
 

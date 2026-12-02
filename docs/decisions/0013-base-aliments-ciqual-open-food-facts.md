@@ -1,6 +1,6 @@
 # 0013 — Nutrition : aliments CIQUAL en base, Open Food Facts à la recherche, suggestions par règles
 
-**Date** : 22 nov. 2026 · **Statut** : acceptée
+**Date** : 22 nov. 2026 · **Statut** : acceptée, révisée par [0022](0022-sport-nutrition-sans-generation.md) (plus de recettes de départ ni de suggestions)
 
 ## Contexte
 

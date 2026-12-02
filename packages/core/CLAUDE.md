@@ -6,13 +6,14 @@ Tout ce qui est une **règle** vit ici. L'app (`apps/web`) et l'agent (`apps/age
 
 - `src/tools.ts` — **contrat** : `tools = { nom: { description, input: zod, output: zod } }` + `toolsAvecConfirmation`. Noms en français, `snake_case`, verbe à l'infinitif ou nom (`ajouter_produit`, `seance_du_jour`). Descriptions écrites pour un LLM : quand l'utiliser, ce que ça fait, ce qu'il faut demander avant.
 - `src/actions.ts` — `executer(nom, entree, ctx)` : un `case` par outil, qui appelle une fonction de règle. `resoudreDate()`, `aujourdhuiIso()`, `FUSEAU`.
-- `src/sport.ts` — paramètres (`ParametresSport`), générateur (`genererProgramme`), séance à la carte et favoris (`genererSeanceALaCarte`, `enregistrerSeanceFavorite`, `annulerSeanceLibre` — même `composerSeance` que le programme), suivi (`cocherExercice`, `terminerSeance`), charges (`noterCharge`, `historiqueCharge`, `dernieresCharges`), remplacement (`equivalents`, `remplacerExercice`), kcal (`kcalPour`, `poidsActuel`), libellés FR (`LIBELLES`).
-- `src/nutrition.ts` — `ParametresNutrition`, `bilanJour` (base + kcal sport → cible).
+- `src/sport.ts` — réglages (`ParametresSport`), bibliothèque (`chercherExercices`, `CLASSIQUES`, `nomUsuel`), « Mes séances » (`creerModeleSeance`, `planifierModeleSeance`, `enregistrerSeanceFavorite`), programme = semaine type de ses séances (`creerProgramme`, `modifierProgramme`, `arreterProgramme`), suivi (`cocherExercice`, `terminerSeance`), charges (`noterCharge`, `historiqueCharge`, `dernieresCharges`), remplacement (`equivalents`, `remplacerExercice`), report (`deplacerSeance`, `recalerSeancesManquees`), kcal (`kcalPour`, `poidsActuel`), libellés FR (`LIBELLES`). Rien n'est généré (ADR 0022).
+- `src/nutrition.ts` — `ParametresNutrition`, `bilanJour` (base + kcal sport → cible), journal (`ajouterAuJournal`, `journalDuJour`, `repeterRepas`), recettes (`creerRecette`…), repas enregistrés (`creerRepasEnregistre`, `noterRepasEnregistre`), favoris (`marquerFavori`, `listerFavoris`).
+- `src/aliments.ts` — base d'aliments (`chercherAliments`, `creerAliment`, favoris).
 - `src/schemas.ts` — schémas partagés (VueJour, Ligne, Tache…).
 - `src/supabase.ts` — `KvaliaClient`, `createServiceClient`.
 - `src/database.types.ts` — **généré** (`pnpm db:types`), ne pas éditer.
 - `test/fausse-db.ts` — faux client Supabase en mémoire + `exercicesRef()` (les 1 324 exercices du seed). Étends-le si une règle utilise une méthode PostgREST qu'il ne couvre pas.
-- `scripts/` — `doc-outils.ts` (génère `docs/outils-agent.md`), `essai-generateur.ts`, `programme-sql.ts` (programme → SQL quand pas de réseau).
+- `scripts/` — `doc-outils.ts` (génère `docs/outils-agent.md`), scripts d'import des référentiels (exercices, illustrations, CIQUAL).
 
 ## Règles locales
 

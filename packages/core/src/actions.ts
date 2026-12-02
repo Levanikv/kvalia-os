@@ -13,7 +13,6 @@ import {
   cocherExercice,
   enregistrerParametresSport,
   equivalents,
-  genererProgramme,
   historiqueCharge,
   noterCharge,
   parametresSport,
@@ -27,7 +26,10 @@ import {
   chronoSeance,
   validerSerie,
   chargerModeles,
-  genererSeanceALaCarte,
+  chercherExercices,
+  creerProgramme,
+  arreterProgramme,
+  programmeActifDetail,
   enregistrerSeanceFavorite,
   annulerSeanceLibre,
   creerModeleSeance,
@@ -44,13 +46,21 @@ import {
   journalDuJour,
   listerRecettes,
   parametresNutrition,
-  suggererRepas,
   supprimerDuJournal,
   repeterRepas,
+  creerRecette,
+  modifierRecette,
+  supprimerRecette,
+  listerRepasEnregistres,
+  creerRepasEnregistre,
+  modifierRepasEnregistre,
+  supprimerRepasEnregistre,
+  noterRepasEnregistre,
+  marquerFavori,
+  listerFavoris,
 } from "./nutrition";
-import { chercherAliments } from "./aliments";
+import { chercherAliments, creerAliment } from "./aliments";
 import { creerDefi, listerDefis, modifierDefi, noterDefi, supprimerDefi } from "./defis";
-import { METHODES, choisirMethode, decrireMethode } from "./methodes";
 import { pilotageSasu, synchroniserTiime } from "./entreprise";
 import type { AuthTiime, ClientTiime, DefiConnexion } from "./tiime";
 
@@ -261,7 +271,7 @@ export async function executer<T extends ToolName>(nom: T, entree: ToolInput<T>,
       const profil = e.profil ? { ...(actuels.profil ?? {}), ...e.profil } : actuels.profil;
       const onboarding = e.onboarding ? { ...(actuels.onboarding ?? {}), ...e.onboarding } : actuels.onboarding;
       let fusion = ParametresSport.parse({ ...actuels, ...e, rythme: { ...actuels.rythme, ...(e.rythme ?? {}) }, profil, onboarding });
-      // Des réponses d'onboarding arrivent : elles pilotent le programme, et la nutrition si l'utilisateur l'a choisi.
+      // Des réponses d'onboarding arrivent : elles règlent le sport, et la nutrition si l'utilisateur l'a choisi.
       if (e.profil) {
         fusion = appliquerProfil(fusion, fusion.profil);
         const cibles = ciblesDepuisProfil(fusion.profil);
@@ -274,19 +284,8 @@ export async function executer<T extends ToolName>(nom: T, entree: ToolInput<T>,
       return fusion as ToolOutput<T>;
     }
 
-    case "generer_programme": {
-      const e = entree as ToolInput<"generer_programme">;
-      const base = await parametresSport(ctx.db, ctx.userId);
-      const params = e.parametres ? ParametresSport.parse({ ...base, ...e.parametres, rythme: { ...base.rythme, ...(e.parametres.rythme ?? {}) } }) : base;
-      const r = await genererProgramme(ctx.db, ctx.userId, params, e.debut);
-      // Générer un programme, c'est choisir de le suivre : la façon de s'entraîner repasse en « programme ».
-      if (e.parametres || params.mode !== "programme") await enregistrerParametresSport(ctx.db, ctx.userId, { ...params, mode: "programme" });
-      return r as ToolOutput<T>;
-    }
-
-    case "lister_methodes": {
-      const params = await parametresSport(ctx.db, ctx.userId);
-      return { recommandee: choisirMethode({ ...params, methode: null }).id, methodes: Object.values(METHODES).map(decrireMethode) } as ToolOutput<T>;
+    case "chercher_exercice": {
+      return (await chercherExercices(ctx.db, entree as ToolInput<"chercher_exercice">)) as ToolOutput<T>;
     }
 
     case "seance_du_jour": {
@@ -437,10 +436,6 @@ export async function executer<T extends ToolName>(nom: T, entree: ToolInput<T>,
       return (await supprimerModeleSeance(ctx.db, ctx.userId, (entree as ToolInput<"supprimer_seance_perso">).id)) as ToolOutput<T>;
     }
 
-    case "seance_a_la_carte": {
-      return (await genererSeanceALaCarte(ctx.db, ctx.userId, entree as ToolInput<"seance_a_la_carte">)) as ToolOutput<T>;
-    }
-
     case "enregistrer_seance_favorite": {
       const e = entree as ToolInput<"enregistrer_seance_favorite">;
       return (await enregistrerSeanceFavorite(ctx.db, ctx.userId, e.seance_id, e.nom)) as ToolOutput<T>;
@@ -457,6 +452,18 @@ export async function executer<T extends ToolName>(nom: T, entree: ToolInput<T>,
 
     case "reinitialiser_sport": {
       return (await reinitialiserSport(ctx.db, ctx.userId)) as ToolOutput<T>;
+    }
+
+    case "creer_programme": {
+      return (await creerProgramme(ctx.db, ctx.userId, entree as ToolInput<"creer_programme">)) as ToolOutput<T>;
+    }
+
+    case "programme_actif": {
+      return { programme: await programmeActifDetail(ctx.db, ctx.userId) } as ToolOutput<T>;
+    }
+
+    case "arreter_programme": {
+      return (await arreterProgramme(ctx.db, ctx.userId)) as ToolOutput<T>;
     }
 
     case "modifier_programme": {
@@ -489,7 +496,11 @@ export async function executer<T extends ToolName>(nom: T, entree: ToolInput<T>,
     // ---------- Nutrition ----------
     case "chercher_aliment": {
       const e = entree as ToolInput<"chercher_aliment">;
-      return (await chercherAliments(ctx.db, e.requete, { distant: e.distant, fetch: ctx.fetch })) as ToolOutput<T>;
+      return (await chercherAliments(ctx.db, e.requete, { distant: e.distant, fetch: ctx.fetch, userId: ctx.userId })) as ToolOutput<T>;
+    }
+
+    case "creer_aliment": {
+      return (await creerAliment(ctx.db, ctx.userId, entree as ToolInput<"creer_aliment">)) as ToolOutput<T>;
     }
 
     case "journal_du_jour": {
@@ -518,8 +529,44 @@ export async function executer<T extends ToolName>(nom: T, entree: ToolInput<T>,
       return (await listerRecettes(ctx.db, ctx.userId, entree as ToolInput<"lister_recettes">)) as ToolOutput<T>;
     }
 
-    case "suggerer_repas": {
-      return (await suggererRepas(ctx.db, ctx.userId, entree as ToolInput<"suggerer_repas">)) as ToolOutput<T>;
+    case "creer_recette": {
+      return (await creerRecette(ctx.db, ctx.userId, entree as ToolInput<"creer_recette">)) as ToolOutput<T>;
+    }
+
+    case "modifier_recette": {
+      return (await modifierRecette(ctx.db, ctx.userId, entree as ToolInput<"modifier_recette">)) as ToolOutput<T>;
+    }
+
+    case "supprimer_recette": {
+      return (await supprimerRecette(ctx.db, ctx.userId, (entree as ToolInput<"supprimer_recette">).id)) as ToolOutput<T>;
+    }
+
+    case "lister_repas": {
+      return (await listerRepasEnregistres(ctx.db, ctx.userId, entree as ToolInput<"lister_repas">)) as ToolOutput<T>;
+    }
+
+    case "creer_repas": {
+      return (await creerRepasEnregistre(ctx.db, ctx.userId, entree as ToolInput<"creer_repas">)) as ToolOutput<T>;
+    }
+
+    case "modifier_repas": {
+      return (await modifierRepasEnregistre(ctx.db, ctx.userId, entree as ToolInput<"modifier_repas">)) as ToolOutput<T>;
+    }
+
+    case "supprimer_repas": {
+      return (await supprimerRepasEnregistre(ctx.db, ctx.userId, (entree as ToolInput<"supprimer_repas">).id)) as ToolOutput<T>;
+    }
+
+    case "noter_repas": {
+      return (await noterRepasEnregistre(ctx.db, ctx.userId, entree as ToolInput<"noter_repas">)) as ToolOutput<T>;
+    }
+
+    case "marquer_favori": {
+      return (await marquerFavori(ctx.db, ctx.userId, entree as ToolInput<"marquer_favori">)) as ToolOutput<T>;
+    }
+
+    case "lister_favoris": {
+      return (await listerFavoris(ctx.db, ctx.userId)) as ToolOutput<T>;
     }
 
     // ---------- Entreprise (Tiime, lecture seule) ----------

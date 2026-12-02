@@ -1,6 +1,6 @@
 "use server";
 import { revalidatePath } from "next/cache";
-import { EntreeJournal, executer, Repas, SortiePhotoRepas, type ElementEstime } from "@kvalia/core";
+import { AlimentEntree, EntreeJournal, executer, ModificationRecette, RecetteEntree, Repas, SortiePhotoRepas, type ElementEstime } from "@kvalia/core";
 import { analyseurClaude } from "@kvalia/vision";
 import { session } from "@/lib/session";
 
@@ -88,8 +88,84 @@ export async function repeterRepasAction(jour: string, repas: string) {
   });
 }
 
-/** Suggestions pour un autre repas que celui du moment (idées d'une carte de repas dépliée). */
-export async function suggererAction(jour: string, repas: string) {
+// ---------- Ma base : aliments perso, recettes, repas enregistrés, favoris ----------
+
+/** Ajoute un aliment perso (valeurs pour 100 g) : il se retrouve ensuite à la recherche. */
+export async function creerAlimentAction(brut: unknown) {
   const { supabase, user } = await session();
-  return tenter(() => executer("suggerer_repas", { jour, repas: Repas.parse(repas) }, { db: supabase, userId: user.id }));
+  return tenter(() => executer("creer_aliment", AlimentEntree.parse(brut), { db: supabase, userId: user.id }));
+}
+
+export async function marquerFavoriAction(genre: "aliment" | "recette" | "repas", id: string, favori: boolean) {
+  const { supabase, user } = await session();
+  return tenter(async () => {
+    const r = await executer("marquer_favori", { genre, id, favori }, { db: supabase, userId: user.id });
+    revalidatePath("/nutrition", "layout");
+    return r;
+  });
+}
+
+export async function creerRecetteAction(brut: unknown) {
+  const { supabase, user } = await session();
+  return tenter(async () => {
+    const r = await executer("creer_recette", RecetteEntree.parse(brut), { db: supabase, userId: user.id });
+    revalidatePath("/nutrition", "layout");
+    return r;
+  });
+}
+
+export async function modifierRecetteAction(brut: unknown) {
+  const { supabase, user } = await session();
+  return tenter(async () => {
+    const r = await executer("modifier_recette", ModificationRecette.parse(brut), { db: supabase, userId: user.id });
+    revalidatePath("/nutrition", "layout");
+    return r;
+  });
+}
+
+export async function supprimerRecetteAction(id: string) {
+  const { supabase, user } = await session();
+  return tenter(async () => {
+    const r = await executer("supprimer_recette", { id }, { db: supabase, userId: user.id });
+    revalidatePath("/nutrition", "layout");
+    return r;
+  });
+}
+
+/** Enregistre comme repas réutilisable ce qui a été noté au journal ce jour-là, à ce repas. */
+export async function enregistrerRepasAction(nom: string, jour: string, repas: string) {
+  const { supabase, user } = await session();
+  return tenter(async () => {
+    const r = await executer("creer_repas", { nom, depuis: { jour, repas: Repas.parse(repas) } }, { db: supabase, userId: user.id });
+    revalidatePath("/nutrition", "layout");
+    return r;
+  });
+}
+
+export async function renommerRepasAction(id: string, nom: string) {
+  const { supabase, user } = await session();
+  return tenter(async () => {
+    const r = await executer("modifier_repas", { id, nom }, { db: supabase, userId: user.id });
+    revalidatePath("/nutrition", "layout");
+    return r;
+  });
+}
+
+export async function supprimerRepasAction(id: string) {
+  const { supabase, user } = await session();
+  return tenter(async () => {
+    const r = await executer("supprimer_repas", { id }, { db: supabase, userId: user.id });
+    revalidatePath("/nutrition", "layout");
+    return r;
+  });
+}
+
+/** Note un repas enregistré au journal : tous ses éléments d'un geste. */
+export async function noterRepasAction(repas_id: string, jour: string, repas: string) {
+  const { supabase, user } = await session();
+  return tenter(async () => {
+    const r = await executer("noter_repas", { repas_id, jour, repas: Repas.parse(repas) }, { db: supabase, userId: user.id });
+    revalider();
+    return r;
+  });
 }

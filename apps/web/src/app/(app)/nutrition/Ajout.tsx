@@ -7,6 +7,8 @@ import { BottomSheet } from "@/components/BottomSheet";
 import { Icon } from "@/components/Icon";
 import { Toast } from "@/components/Toast";
 import { ajouterAuJournalAction, ajouterElementsAction, chercherAlimentAction } from "./actions";
+import { CreerAliment } from "./CreerAliment";
+import { Etoile } from "./Etoile";
 import { Photo } from "./Photo";
 import { Scanner } from "./Scanner";
 
@@ -14,7 +16,8 @@ import { Scanner } from "./Scanner";
  * Ajout d'un aliment au journal (feuille plein-hauteur) : choix du repas, recherche dans la base (aliments
  * génériques tout de suite, produits de marque d'Open Food Facts juste après), scan du code-barres à la caméra
  * (`Scanner` → fiche Open Food Facts → quantité), photo du repas (`Photo` → estimation par le modèle de vision →
- * éléments ajustables), récents, saisie rapide de calories ; puis la quantité, avec les macros qui suivent.
+ * éléments ajustables), récents, saisie rapide de calories, création d'un aliment perso (`CreerAliment`) ; puis la
+ * quantité, avec les macros qui suivent. Chaque aliment a son étoile (favoris : ils sortent en tête de recherche).
  *
  * `FournisseurAjout` est posé une fois pour tout Nutrition (nutrition/layout) : la feuille s'ouvre depuis le « + »
  * de la barre (`AjoutRapide`, par événement : il vit hors de ce contexte), depuis une tuile de repas ou depuis la
@@ -28,8 +31,10 @@ type Options = {
   mode?: Mode;
   /** Jour visé ; par défaut celui affiché (`?jour=`), ramené à aujourd'hui s'il est dans le futur. */
   jour?: string;
-  /** Aliment déjà choisi (un récent) : la feuille s'ouvre sur la quantité. */
+  /** Aliment déjà choisi (un récent, un favori) : la feuille s'ouvre sur la quantité. */
   aliment?: AlimentSortie;
+  /** Ouvrir sur la création d'un aliment perso. */
+  creer?: boolean;
 };
 type Contexte = { ouvrir: (o?: Options) => void; repasDuMoment: Repas };
 const ContexteAjout = createContext<Contexte>({ ouvrir: () => {}, repasDuMoment: "dejeuner" });
@@ -40,7 +45,7 @@ const nf = (n: number) => n.toLocaleString("fr-FR");
 export const BAS_TOAST = "calc(var(--page-tabbar-offset) + var(--tabbar-h) + var(--stack-md))";
 
 type Props = { aujourdhui: string; repasDuMoment: Repas; recents: AlimentSortie[]; children: ReactNode };
-type Demande = { jour: string; mode?: Mode; aliment?: AlimentSortie };
+type Demande = { jour: string; mode?: Mode; aliment?: AlimentSortie; creer?: boolean };
 
 export function FournisseurAjout({ aujourdhui, repasDuMoment, recents, children }: Props) {
   const router = useRouter();
@@ -55,7 +60,7 @@ export function FournisseurAjout({ aujourdhui, repasDuMoment, recents, children 
     (o: Options = {}) => {
       const affiche = new URLSearchParams(window.location.search).get("jour");
       const voulu = o.jour ?? (affiche && /^\d{4}-\d{2}-\d{2}$/.test(affiche) ? affiche : aujourdhui);
-      setDemande({ jour: voulu > aujourdhui ? aujourdhui : voulu, mode: o.mode, aliment: o.aliment });
+      setDemande({ jour: voulu > aujourdhui ? aujourdhui : voulu, mode: o.mode, aliment: o.aliment, creer: o.creer });
       setRepas(o.repas ?? repasDuMoment);
       setPhoto(null);
       // Photo : l'appareil du téléphone s'ouvre tout de suite (dans le geste) ; la feuille suit, la photo choisie.
@@ -97,6 +102,7 @@ export function FournisseurAjout({ aujourdhui, repasDuMoment, recents, children 
           scanDabord={demande.mode === "scan"}
           libreDabord={demande.mode === "libre"}
           alimentDabord={demande.aliment ?? null}
+          creerDabord={!!demande.creer}
           photoDabord={photo}
           onFermer={() => setOuvert(false)}
           onAjoute={(message) => {
@@ -120,6 +126,7 @@ function FeuilleAjout({
   scanDabord,
   libreDabord,
   alimentDabord,
+  creerDabord,
   photoDabord,
   onFermer,
   onAjoute,
@@ -131,6 +138,7 @@ function FeuilleAjout({
   scanDabord: boolean;
   libreDabord: boolean;
   alimentDabord: AlimentSortie | null;
+  creerDabord: boolean;
   photoDabord: File | null;
   onFermer: () => void;
   onAjoute: (message: string) => void;
@@ -144,6 +152,7 @@ function FeuilleAjout({
   const [libre, setLibre] = useState(libreDabord);
   const [scan, setScan] = useState<"non" | "camera" | "recherche">(scanDabord ? "camera" : "non");
   const [photo, setPhoto] = useState<File | null>(photoDabord);
+  const [creation, setCreation] = useState(creerDabord);
   const [erreur, setErreur] = useState<string | null>(null);
   const [occupe, start] = useTransition();
   const dernier = useRef("");
@@ -351,11 +360,11 @@ function FeuilleAjout({
             {liste.length > 0 ? (
               <ul className="overflow-hidden rounded-[var(--radius-card)] border border-line-subtle bg-surface-container-default">
                 {liste.map((a) => (
-                  <li key={a.id} className="border-b border-line-subtle last:border-b-0">
+                  <li key={a.id} className="flex items-center border-b border-line-subtle pr-[var(--inset-xs)] last:border-b-0">
                     <button
                       type="button"
                       onClick={() => choisir(a)}
-                      className="tap flex w-full items-center gap-[var(--inline-lg)] px-[var(--inset-md)] py-[var(--inset-xs)] text-left"
+                      className="tap flex min-w-0 flex-1 items-center gap-[var(--inline-lg)] py-[var(--inset-xs)] pl-[var(--inset-md)] pr-[var(--inset-xs)] text-left"
                     >
                       <span className="min-w-0 flex-1">
                         <span className="block truncate type-title-sm">{a.nom}</span>
@@ -368,24 +377,42 @@ function FeuilleAjout({
                         <span className="block kv-mono">kcal / 100 g</span>
                       </span>
                     </button>
+                    <Etoile key={`${a.id}-${a.favori}`} genre="aliment" id={a.id} favori={a.favori} nom={a.nom} />
                   </li>
                 ))}
               </ul>
             ) : (
               <p className="rounded-[var(--radius-card)] border border-dashed border-line-strong p-[var(--inset-lg)] text-center type-body-sm text-fg-secondary">
                 {trouves
-                  ? "Rien trouvé. Essaie un mot plus simple, scanne le code-barres, ou passe par la saisie rapide."
+                  ? "Rien trouvé. Essaie un mot plus simple, scanne le code-barres, ou crée l’aliment."
                   : "Tape le nom d’un aliment ou d’un produit : la base couvre les aliments courants et les produits de marque."}
               </p>
             )}
 
-            <button type="button" onClick={() => setLibre(true)} className="kv-btn kv-btn-tertiary kv-btn-lg kv-btn-block">
-              <Icon name="bolt" size={20} />
-              <span className="kv-btn-label">Saisie rapide (calories)</span>
-            </button>
+            <div className="flex gap-[var(--inline-md)]">
+              <button type="button" onClick={() => setCreation(true)} className="kv-btn kv-btn-tertiary kv-btn-lg flex-1">
+                <Icon name="add" size={20} />
+                <span className="kv-btn-label">Créer un aliment</span>
+              </button>
+              <button type="button" onClick={() => setLibre(true)} className="kv-btn kv-btn-tertiary kv-btn-lg flex-1">
+                <Icon name="bolt" size={20} />
+                <span className="kv-btn-label">Saisie rapide</span>
+              </button>
+            </div>
           </>
         )}
       </div>
+      {creation && (
+        <CreerAliment
+          ouvert
+          nomInitial={q.trim()}
+          onFermer={() => setCreation(false)}
+          onCree={(a) => {
+            setCreation(false);
+            choisir(a);
+          }}
+        />
+      )}
     </BottomSheet>
   );
 }

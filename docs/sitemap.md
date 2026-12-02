@@ -13,15 +13,12 @@ Source de vérité pour le routing de `apps/web`. Une mini-app = un module = un 
 │   └── /quotidien/habitudes          Habitudes du jour + séries
 ├── /sport                Mini-app Sport (sombre)
 │   ├── /sport/bienvenue              Onboarding muscu (première ouverture de Sport, plein écran sombre) : accueil → d'abord la façon
-│   │                                 de s'entraîner (programme · à la carte · mes séances, ADR 0021), puis 10–16 questions selon ce choix
-│   │                                 (roues : âge, taille, poids, poids cible, séances, échéance ; tuiles : morphologie, objectifs,
-│   │                                 lieu, matériel, matériel préféré…)
-│   │                                 → « Quand commencer ? » (jours de séance seulement, aujourd'hui possible) → génération → plan prêt (« Démarrer ma
-│   │                                 séance du jour » si elle est aujourd'hui). « Plus tard » → reprise depuis la Home (?reprendre=1)
-│   │                                 Hors programme : pas de génération — « M'entraîner maintenant » ou « Créer ma première séance »
-│   ├── /sport/aujourdhui             S'entraîner aujourd'hui (plein écran) : Composer (type Full Body · Upper · Lower · Push · Pull ·
-│   │                                 Legs + durée → l'app compose la séance) ou Mes séances (en lancer une) → la séance.
-│   │                                 Une séance du programme prévue aujourd'hui est rappelée, pas remplacée
+│   │                                 de s'entraîner (programme · mes séances, ADR 0021 et 0022), puis une dizaine de questions selon
+│   │                                 ce choix (roues : âge, taille, poids, poids cible, séances, échéance ; tuiles : morphologie,
+│   │                                 objectifs, lieu, matériel…) → « C'est prêt » : « Créer ma première séance ». Rien n'est généré.
+│   │                                 « Plus tard » → reprise depuis la Home (?reprendre=1)
+│   ├── /sport/aujourdhui             S'entraîner aujourd'hui (plein écran) : lancer une de mes séances (ou créer la première) → la
+│   │                                 séance. Une séance du programme prévue aujourd'hui est rappelée, pas remplacée
 │   ├── /sport                        Accueil du jour (onglet Accueil) : en-tête partagé (sélecteur Sport / Nutrition, date,
 │   │                                 bande de jours), ticket séance (À faire · En cours · Terminée · Prévue · Repos)
 │   │                                 + « Pas dispo ? Reporter » (feuille : 7 jours, libre ou pris ; jour pris → décaler la suite
@@ -29,15 +26,15 @@ Source de vérité pour le routing de `apps/web`. Une mini-app = un module = un 
 │   │                                 aujourd'hui, les suivantes remontent d'un créneau) ; les séances manquées sont recalées à
 │   │                                 l'ouverture ; puis deux tuiles de chiffres (la semaine, l'énergie du jour → Nutrition),
 │   │                                 les défis du jour (« + 1 000 pas », cocher, feuille de saisie) et les records.
-│   │                                 Sans programme à suivre (à la carte, mes séances) : ticket « On s'entraîne ? » → /sport/aujourdhui ;
-│   │                                 jour de repos d'un programme : lien « Ou composer une autre séance »
+│   │                                 Sans programme à suivre (mode mes séances) : ticket « On s'entraîne ? » → /sport/aujourdhui ;
+│   │                                 jour de repos d'un programme : lien « Ou lancer une de mes séances »
 │   │                                 Plusieurs séances par jour possibles (muscu + boxe) · ?jour=YYYY-MM-DD pour un autre jour
 │   ├── /sport/seance/[id]            Séance (plein écran, « Home workflow ») : avant départ (chrono 0:00, Démarrer),
 │   │                                 en cours (chrono, pause au tap, exercice en cours, fiche : séries Faite/En cours/
 │   │                                 À faire, minuteur de repos, charge du jour, historique, remplacer), vidéo en feuille (16:9, hauteur du contenu),
 │   │                                 quitter (le chrono continue), Terminer → exercices ratés → ressenti ; lecture seule
 │   │                                 un autre jour ; résumé quand elle est faite. Séance hors programme pas encore commencée :
-│   │                                 « Une autre » (nouvelle proposition, ?v=), « Garder » (→ Mes séances), « Annuler » ;
+│   │                                 « Garder » (→ Mes séances), « Annuler » ;
 │   │                                 séance faite : « Garder dans mes séances »
 │   ├── /sport/seance/[id]/fin        Fin de séance : kcal, volume, séries, exercices, défi de la semaine, ratés reprogrammés
 │   │                                 → « Retour à l'accueil » (/sport?enregistree=1 : toast « Séance enregistrée »)
@@ -48,42 +45,42 @@ Source de vérité pour le routing de `apps/web`. Une mini-app = un module = un 
 │   │                                 docs/credits-illustrations.md)
 │   │                                 (?seance=<id> : prescription + « Fait → suivant »)
 │   ├── /sport/programme              Onglet Programme, trois vues en segmented control (?vue=) :
-│   │                                 · Semaine (défaut) — carte du programme (objectif, rythme, semaine n / N, fin), semaine jour
-│   │                                   par jour, défis (#defis : pas, minutes, répétitions ou case ; ajout et modification en feuille)
-│   │                                 · ?vue=plan — chiffres (séances, kcal, régularité), phases, toutes les semaines, méthode,
-│   │                                   lien Historique, « Nouveau programme »
+│   │                                 · Semaine (défaut) — carte du programme (nom, séances par semaine, semaine n / N, fin), semaine
+│   │                                   jour par jour, défis (#defis : pas, minutes, répétitions ou case ; ajout et modification en feuille)
+│   │                                 · ?vue=plan — chiffres (séances, kcal, régularité), toutes les semaines, lien Historique,
+│   │                                   « Nouveau programme »
 │   │                                 · ?vue=seances — Mes séances (séances perso) ; « Créer une séance » en barre d'action fixe
-│   │                                 « Modifier le programme » = bouton de l'en-tête. Sans programme : « Construis ton
-│   │                                 programme » (maquette 02) et Mes séances
-│   ├── /sport/programme/modifier     Modifier le programme actif (plein écran) : semaine type jour par jour (repos, séance
-│   │                                 générée, une de mes séances), durée, nombre de semaines, à partir de quand
-│   ├── /sport/ma-seance/nouvelle     Créer une séance perso (plein écran) : nom, type, exercices (bibliothèque), séries,
-│   │                                 reps, repos, charge, ordre
+│   │                                 « Modifier le programme » = bouton de l'en-tête. Sans programme : « Crée ton programme »
+│   │                                 et Mes séances
+│   ├── /sport/programme/nouveau      Nouveau programme (plein écran) : nom, semaine type (mes séances, jour par jour), nombre de
+│   │                                 semaines, premier jour → creer_programme. Rien n'est généré (ADR 0022)
+│   ├── /sport/programme/modifier     Modifier le programme actif (plein écran) : nom, semaine type, nombre de semaines, à partir
+│   │                                 de quand ; « Arrêter ce programme »
+│   ├── /sport/ma-seance/nouvelle     Créer une séance perso (plein écran) : nom, type, consignes, exercices (bibliothèque), séries,
+│   │                                 reps, repos, charge, ordre (boxe, cardio, HIIT : possible sans exercices)
 │   ├── /sport/ma-seance/[id]         Ma séance : modifier, « Au programme » (chaque semaine un jour ou une fois), supprimer
-│   ├── /sport/programme/nouveau      Parcours plein écran (?modifier=1 : pré-rempli) : objectif → matériel préféré (mix, poids
-│   │                                 libres, machines, poulies) → morphologie (silhouette + curseur) → échéance → rythme (jours,
-│   │                                 séance générée ou une de mes séances par jour, durée) + premier jour → proposition (phases, semaine type) → génération → « C'est parti ». Sans
-│   │                                 questions de profil (niveau, lieu, douleurs, repères : onboarding / Réglages › Sport)
 │   └── /sport/historique             Séances faites par mois (kcal, durée, ressenti) — ouvert depuis Programme › Plan et les records
 ├── /nutrition            Mini-app Nutrition
 │   ├── /nutrition                    Accueil du jour (onglet Accueil) · ?jour=YYYY-MM-DD : même en-tête que Sport, puis le bilan
 │   │                                 en une carte (anneau : calories restantes, mangé découpé par macro ; mangées, brûlées ;
-│   │                                 trois jauges) et les repas en tuiles — celui du moment en tête, en grand (ce qu'il vise,
-│   │                                 l'idée de recette ajoutée d'un geste, « Comme hier » en petit), les autres sur deux colonnes
-│   │                                 (illustration, calories, « + » → /nutrition/ajouter). Toucher un repas noté : ses lignes en
-│   │                                 feuille (retirer, compléter). Le « + » de la barre se déploie : Photo du repas · Scanner un
-│   │                                 produit · Ajouter à un repas
+│   │                                 trois jauges) et les repas en tuiles — celui du moment en tête, en grand (« Comme hier »
+│   │                                 en petit), les autres sur deux colonnes (illustration, calories, « + » → /nutrition/ajouter).
+│   │                                 Rien n'est proposé ni conseillé. Toucher un repas noté : ses lignes en feuille (retirer,
+│   │                                 compléter, « Enregistrer ce repas » → Mes repas). Le « + » de la barre se déploie : Photo du
+│   │                                 repas · Scanner un produit · Ajouter à un repas
 │   ├── /nutrition/ajouter            Ajouter à un repas (plein écran) · ?repas=&jour= : choix du repas, « Comme la dernière fois »,
-│   │                                 puis trois sources en segmented control — Pour toi (recettes proposées selon les calories
-│   │                                 et les protéines qu'il reste, ajout direct), Recettes (celles du repas, les siennes
-│   │                                 d'abord), Aliments (recherche CIQUAL + Open Food Facts, scan du code-barres ou QR code GS1,
-│   │                                 photo du repas estimée par IA, saisie rapide, récents → feuille d'ajout, quantité)
-│   ├── /nutrition/plan               Plan de la semaine (7 × 3) · ?semaine=YYYY-MM-DD — à venir
-│   ├── /nutrition/recettes           Onglet Recettes · ?repas= : « Toutes / Mes recettes » (créées, ou déjà notées au journal),
-│   │                                 recherche, une rangée de puces (repas), feuille « Filtres » (avant / après la séance, riche
-│   │                                 en protéines…) ; triées selon l'objectif du programme sportif
-│   └── /nutrition/recettes/[id]      Fiche recette (macros par portion, ingrédients en grammes, étapes) ; « Ajouter au journal »
-│                                     en barre fixe (repas, portions) · ?repas=&jour=
+│   │                                 puis quatre sources en segmented control — Favoris (aliments, recettes et repas à l'étoile),
+│   │                                 Aliments (recherche CIQUAL + Open Food Facts + aliments perso, scan du code-barres ou QR code
+│   │                                 GS1, photo du repas estimée par IA, saisie rapide, « Créer un aliment », récents → feuille
+│   │                                 d'ajout, quantité), Recettes (ses recettes, une portion d'un geste), Repas (ses repas
+│   │                                 enregistrés : noter d'un geste, renommer, supprimer). Étoile des favoris partout
+│   ├── /nutrition/recettes           Onglet Recettes · ?repas= : ses recettes (créées dans l'app ou par l'agent), favoris
+│   │                                 d'abord ; recherche, une rangée de puces (repas), étoile ; « + » → nouvelle recette
+│   ├── /nutrition/recettes/nouvelle  Nouvelle recette : nom, repas, portions, ingrédients (aliments + grammes, macros calculées)
+│   │                                 ou macros d'une portion à la main, étapes
+│   ├── /nutrition/recettes/[id]      Fiche recette (macros par portion, ingrédients en grammes, étapes) ; étoile et « Modifier »
+│   │                                 en haut ; « Ajouter au journal » en barre fixe (repas, portions) · ?repas=&jour=
+│   └── /nutrition/recettes/[id]/modifier  Modifier la recette (mêmes champs) ou la supprimer
 ├── /finances             Mini-app Finances — perso (BoursoBank)
 │   ├── /finances                     À catégoriser (swipe) + résumé du mois
 │   ├── /finances/transactions        Recherche, filtres, lien document
@@ -105,7 +102,7 @@ Source de vérité pour le routing de `apps/web`. Une mini-app = un module = un 
 ├── /capture              Feuille « + » (texte, micro) — aussi cible du raccourci iOS (?texte=)
 ├── /reglages
 │   ├── /reglages                     Profil, thème, fenêtre de jeûne, ordre des rayons
-│   ├── /reglages/sport               Admin du programme : rythme, jours, durée, matériel, objectif, niveau, poids → Générer
+│   ├── /reglages/sport               Sport : façon de s'entraîner, durée, objectif, niveau, morphologie, matériel, poids
 │   ├── /reglages/nutrition           Cible kcal de base, protéines, ajustement avec le sport
 │   ├── /reglages/widgets             Ordre et activation des widgets Home
 │   ├── /reglages/modules             Modules activés, ordre de la tab bar
@@ -123,7 +120,7 @@ Source de vérité pour le routing de `apps/web`. Une mini-app = un module = un 
 - **Menu « Applications »** (icône burger en haut à gauche, sur tous les écrans) : feuille qui monte du bas et liste les apps — Home · Quotidien · Sport & Nutrition · Finances · Entreprise · Documents · Objectifs · Réglages — avec une ligne de description chacune, l'app courante surlignée, et le bouton Capture en bas. Registre : `packages/ui/src/index.ts` (`menuApps`).
 - **Barre inférieure par application** (`onglets` dans le registre, composant `ModuleBar`) : les entrées principales de l'app courante, à un tap. Sport : **Accueil · Programme · Exos** ; Nutrition : **Accueil · Recettes**. Quotidien : Courses · Tâches · Habitudes. Finances : Vue · Transactions · Budgets · Comptes. Entreprise : Pilotage · Factures · Charges · Échéances · Simuler. Home : Aujourd'hui · Objectifs · Documents. Réglages : Réglages · Sport · Nutrition · Journal. L'onglet actif — qui s'ouvre et affiche son nom, les autres restent des icônes — = le préfixe d'URL le plus long qui correspond ; un onglet peut ranger d'autres préfixes (`aussi` : `/sport/historique` → Programme).
 - **Sport & Nutrition** : une seule application, deux espaces (préfixes `/sport` et `/nutrition`), chacun avec son accent, son identité et **sa barre**. On passe de l'un à l'autre par le **sélecteur de l'en-tête** (`BasculeEspace`, entre le menu et l'avatar, sur les écrans principaux) ; `?jour=YYYY-MM-DD` est conservé. Sous l'en-tête, les deux accueils ont **le même titre** (`sport/entete.tsx`) : surtitre « Aujourd'hui · Semaine n / N », la date en grand, bouton « Auj. » quand on s'est déplacé, et la **bande de jours** partagée (scrollable, le jour sélectionné centré, un point par séance).
-- **Une vue à la fois** : quand un écran porte plusieurs choses, un **segmented control** (`Segments`) les sépare — Programme : Semaine · Plan · Mes séances (`?vue=`) ; Recettes : Toutes · Mes recettes ; Ajouter à un repas : Pour toi · Recettes · Aliments.
+- **Une vue à la fois** : quand un écran porte plusieurs choses, un **segmented control** (`Segments`) les sépare — Programme : Semaine · Plan · Mes séances (`?vue=`) ; Ajouter à un repas : Favoris · Aliments · Recettes · Repas.
 - **Filtres** (même grammaire partout — exercices, recettes) : la recherche (`ChampRecherche`), **une seule** rangée de puces pour le filtre principal (`Puces`), et le reste dans la feuille « Filtres » (`BoutonFiltres` : pastille = nombre d'actifs ; chaque filtre actif se retire d'un tap sous la rangée).
 - **Plusieurs séances par jour** : un jour peut porter muscu + boxe (cocher le même jour dans les deux). Ordre d'affichage : salle puis boxe.
 - **Parcours plein écran** (`ECRANS_PLEIN_ECRAN` dans `packages/ui`) : pas de barre inférieure ni de « + » ; fermer = croix en haut à gauche. Onboarding Sport : `/sport` redirige vers `/sport/bienvenue` tant qu'il n'y a ni programme ni onboarding terminé ou passé. **Façon de s'entraîner** (`mode` des réglages Sport, ADR 0021) : `programme` (semaines planifiées), `a_la_carte` (séance composée le jour même) ou `mes_seances` — l'accueil, l'onglet Programme (qui s'ouvre alors sur Mes séances) et l'onboarding s'y adaptent ; changeable dans Réglages › Sport.

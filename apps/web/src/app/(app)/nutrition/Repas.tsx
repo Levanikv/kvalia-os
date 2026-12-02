@@ -2,20 +2,21 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import type { EtatRepas, LigneJournal, Repas, RepasPrecedent, Suggestion } from "@kvalia/core";
+import type { EtatRepas, LigneJournal, Repas, RepasPrecedent } from "@kvalia/core";
 import { BottomSheet } from "@/components/BottomSheet";
 import { Icon } from "@/components/Icon";
 import { Toast } from "@/components/Toast";
 import { BAS_TOAST } from "./Ajout";
-import { ajouterAuJournalAction, repeterRepasAction, supprimerDuJournalAction } from "./actions";
+import { enregistrerRepasAction, repeterRepasAction, supprimerDuJournalAction } from "./actions";
+import { CHAMP } from "./CreerAliment";
 import { ILLUSTRATIONS_REPAS, lienAjout } from "./donnees";
 
 /**
- * Les repas de la journée en tuiles. Le repas du moment est en tête, en grand : ce qu'il vise, la meilleure idée
- * (ajoutée d'un geste) et « Comme hier ». Les autres tiennent sur deux colonnes : illustration, nom, calories, ce
- * qui est noté, et un « + » qui mène à la page d'ajout du repas (idées selon les calories, recettes, aliments).
- * Toucher un repas déjà noté ouvre ses lignes (retirer, compléter).
- * Règles : `parcoursRepas`, `suggererRepas`, `repeterRepas` du noyau.
+ * Les repas de la journée en tuiles. Le repas du moment est en tête, en grand, avec « Comme hier ». Les autres
+ * tiennent sur deux colonnes : illustration, nom, calories, ce qui est noté, et un « + » qui mène à la page d'ajout
+ * du repas (favoris, aliments, recettes, repas enregistrés). Toucher un repas déjà noté ouvre ses lignes : retirer,
+ * compléter, ou l'enregistrer comme repas réutilisable (« Mes repas »).
+ * Règles : `parcoursRepas`, `repeterRepas`, `creerRepasEnregistre` du noyau.
  */
 export type CarteRepas = {
   repas: Repas;
@@ -23,7 +24,6 @@ export type CarteRepas = {
   kcal: number;
   lignes: LigneJournal[];
   etat: EtatRepas;
-  conseille_kcal: number;
   precedent?: RepasPrecedent;
 };
 type Props = {
@@ -31,12 +31,9 @@ type Props = {
   aujourdhui: string;
   modifiable: boolean;
   repas: CarteRepas[];
-  /** La meilleure idée de recette pour le repas du moment (aujourd'hui seulement). */
-  idee: Suggestion | null;
 };
 
 const nf = (n: number) => n.toLocaleString("fr-FR");
-const portionsTexte = (p: number) => (p === 1 ? "" : p === 0.5 ? "½ portion · " : `${String(p).replace(".", ",")} portions · `);
 const noms = (libelles: string[]) => libelles.map((l) => l.split(" · ")[0]).join(", ");
 
 /** « hier », sinon le jour de la semaine (« mardi »). */
@@ -47,9 +44,11 @@ function quand(precedent: string, jour: string, court = false): string {
   return court || ecart < 7 ? nom : `${nom} dernier`;
 }
 
-export function RepasDuJour({ jour, aujourdhui, modifiable, repas, idee }: Props) {
+export function RepasDuJour({ jour, aujourdhui, modifiable, repas }: Props) {
   const router = useRouter();
   const [ouvert, setOuvert] = useState<Repas | null>(null);
+  /** Nom du repas à enregistrer (`null` : le champ n'est pas ouvert). */
+  const [nomRepas, setNomRepas] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [occupe, start] = useTransition();
 
@@ -59,10 +58,11 @@ export function RepasDuJour({ jour, aujourdhui, modifiable, repas, idee }: Props
       setToast(r.ok ? r.message : r.erreur);
       if (r.ok) router.refresh();
     });
-  const manger = (r: Repas, s: Suggestion) =>
+  const enregistrer = (r: CarteRepas, nom: string) =>
     agir(async () => {
-      const x = await ajouterAuJournalAction({ jour, repas: r, recette_id: s.id, portions: s.portions });
-      return x.ok ? { ok: true, message: `${s.nom} ajouté · ${nf(x.valeur.kcal)} kcal` } : x;
+      const x = await enregistrerRepasAction(nom, jour, r.repas);
+      if (x.ok) setNomRepas(null);
+      return x.ok ? { ok: true, message: `« ${x.valeur.nom} » enregistré dans Mes repas` } : x;
     });
   const refaire = (r: CarteRepas) =>
     agir(async () => {
@@ -94,38 +94,13 @@ export function RepasDuJour({ jour, aujourdhui, modifiable, repas, idee }: Props
                 <span className="block kv-overline text-fg-brand">Maintenant</span>
                 <span className="block truncate type-title-lg">{moment.libelle}</span>
                 <span className="block truncate type-body-sm text-fg-secondary">
-                  {moment.lignes.length
-                    ? `${nf(moment.kcal)} kcal · ${noms(moment.lignes.map((l) => l.libelle))}`
-                    : moment.conseille_kcal >= 80
-                      ? `Vise environ ${nf(moment.conseille_kcal)} kcal`
-                      : "Rien de noté pour l’instant"}
+                  {moment.lignes.length ? `${nf(moment.kcal)} kcal · ${noms(moment.lignes.map((l) => l.libelle))}` : "Rien de noté pour l’instant"}
                 </span>
               </span>
             </button>
             <BoutonPlus repas={moment} jour={jour} aujourdhui={aujourdhui} primaire />
           </div>
 
-          {idee && moment.lignes.length === 0 && (
-            <div className="flex items-center gap-[var(--inline-md)] rounded-[var(--radius-tile)] bg-surface-container-brand-subtle p-[var(--inset-sm)]">
-              <Link href={`/nutrition/recettes/${idee.id}?repas=${moment.repas}&jour=${jour}`} className="min-w-0 flex-1">
-                <span className="block kv-overline text-fg-brand">Idée pour toi</span>
-                <span className="line-clamp-2 type-title-sm">{idee.nom}</span>
-                <span className="block truncate type-body-sm text-fg-secondary">
-                  {portionsTexte(idee.portions)}
-                  {nf(idee.kcal)} kcal
-                </span>
-              </Link>
-              <button
-                type="button"
-                onClick={() => manger(moment.repas, idee)}
-                disabled={occupe}
-                aria-label={`Ajouter ${idee.nom} au journal`}
-                className="kv-iconbtn shrink-0 bg-surface-container-inverse text-fg-inverse"
-              >
-                <Icon name="add" size={22} />
-              </button>
-            </div>
-          )}
           {moment.precedent && moment.lignes.length === 0 && <CommeHier repas={moment} jour={jour} occupe={occupe} onRefaire={() => refaire(moment)} />}
         </article>
       )}
@@ -164,9 +139,7 @@ export function RepasDuJour({ jour, aujourdhui, modifiable, repas, idee }: Props
                     <p className="line-clamp-2 type-body-sm text-fg-secondary">{noms(r.lignes.map((l) => l.libelle))}</p>
                   </>
                 ) : (
-                  <p className="type-body-sm text-fg-secondary">
-                    {r.conseille_kcal >= 80 ? `Environ ${nf(r.conseille_kcal)} kcal` : modifiable ? "Rien de noté" : "Pas encore arrivé"}
-                  </p>
+                  <p className="type-body-sm text-fg-secondary">{modifiable ? "Rien de noté" : "Pas encore arrivé"}</p>
                 )}
               </div>
               {modifiable && r.precedent && r.lignes.length === 0 && (
@@ -181,7 +154,10 @@ export function RepasDuJour({ jour, aujourdhui, modifiable, repas, idee }: Props
 
       <BottomSheet
         ouvert={!!detail}
-        onFermer={() => setOuvert(null)}
+        onFermer={() => {
+          setOuvert(null);
+          setNomRepas(null);
+        }}
         titre={detail ? `${detail.libelle} · ${nf(detail.kcal)} kcal` : undefined}
         module="nutrition"
         pied={
@@ -233,6 +209,29 @@ export function RepasDuJour({ jour, aujourdhui, modifiable, repas, idee }: Props
             ))}
           </ul>
         )}
+        {detail &&
+          (nomRepas === null ? (
+            <button type="button" onClick={() => setNomRepas(detail.libelle)} className="kv-btn kv-btn-tertiary kv-btn-lg kv-btn-block mb-[var(--stack-sm)]">
+              <Icon name="bookmark_add" size={20} />
+              <span className="kv-btn-label">Enregistrer ce repas</span>
+            </button>
+          ) : (
+            <form
+              className="mb-[var(--stack-sm)] flex items-end gap-[var(--inline-md)]"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (nomRepas.trim()) enregistrer(detail, nomRepas.trim());
+              }}
+            >
+              <label className="flex min-w-0 flex-1 flex-col gap-[var(--stack-xs)]">
+                <span className="px-[var(--inline-xs)] type-title-sm">Nom du repas</span>
+                <input value={nomRepas} onChange={(e) => setNomRepas(e.target.value)} maxLength={80} autoFocus className={CHAMP} />
+              </label>
+              <button type="submit" disabled={occupe || !nomRepas.trim()} className="kv-btn kv-btn-primary kv-btn-lg shrink-0">
+                <span className="kv-btn-label">{occupe ? "…" : "Enregistrer"}</span>
+              </button>
+            </form>
+          ))}
       </BottomSheet>
       <Toast message={toast} onFermer={() => setToast(null)} bas={BAS_TOAST} />
     </section>
@@ -250,7 +249,7 @@ function Illustration({ repas, grand }: { repas: Repas; grand?: boolean }) {
   );
 }
 
-/** Le « + » d'un repas : vers sa page d'ajout (idées selon les calories, recettes, aliments). */
+/** Le « + » d'un repas : vers sa page d'ajout (favoris, aliments, recettes, repas enregistrés). */
 function BoutonPlus({ repas, jour, aujourdhui, primaire }: { repas: CarteRepas; jour: string; aujourdhui: string; primaire?: boolean }) {
   return (
     <Link

@@ -9,10 +9,7 @@ import {
   ModeleSeanceEntree,
   ModificationProgramme,
   ParametresSport,
-  parametresDepuisReponses,
-  parametresSport,
-  ReponsesProgramme,
-  SeanceALaCarte,
+  ProgrammeEntree,
   type ModeSport,
 } from "@kvalia/core";
 import { session } from "@/lib/session";
@@ -82,47 +79,25 @@ export async function enregistrerParametres(brut: unknown) {
   return r;
 }
 
-export async function genererProgramme(brut: unknown, debut?: string) {
+/** Nouveau programme : mes séances posées sur la semaine, répétées N semaines (outil creer_programme, comme l'agent). */
+export async function creerProgrammeAction(brut: unknown) {
   const { supabase, user } = await session();
-  const params = ParametresSport.parse(brut);
-  const r = await executer("generer_programme", { parametres: params, debut }, { db: supabase, userId: user.id });
-  revalidatePath("/sport");
-  revalidatePath("/sport/programme");
-  revalidatePath("/reglages/sport");
-  revalidatePath("/");
-  return r;
+  return tenter(async () => {
+    const r = await executer("creer_programme", ProgrammeEntree.parse(brut), { db: supabase, userId: user.id });
+    revaliderSport();
+    revalidatePath("/reglages/sport");
+    return r;
+  });
 }
 
-/**
- * Parcours « Nouveau programme » / « Modifier le programme » (onglet Programme) : réponses → paramètres (règle du
- * noyau) → generer_programme (même outil que l'agent). Rend aussi la première séance pour l'écran « C'est parti ».
- */
-export async function creerProgramme(brut: unknown, debut: string) {
+/** Arrête le programme actif (outil arreter_programme). */
+export async function arreterProgrammeAction() {
   const { supabase, user } = await session();
-  const reponses = ReponsesProgramme.parse(brut);
-  const base = await parametresSport(supabase, user.id);
-  const r = await executer("generer_programme", { parametres: parametresDepuisReponses(base, reponses), debut }, { db: supabase, userId: user.id });
-  const { data: premiere } = await supabase
-    .from("seances")
-    .select("id, jour, titre, type, duree_min, exercices_seance(id)")
-    .eq("programme_id", r.programme_id)
-    .neq("type", "boxe")
-    .order("jour")
-    .limit(1)
-    .maybeSingle();
-  revalidatePath("/sport");
-  revalidatePath("/sport/programme");
-  revalidatePath("/reglages/sport");
-  revalidatePath("/nutrition");
-  revalidatePath("/");
-  return {
-    debut: r.debut,
-    fin: r.fin,
-    nb_seances: r.nb_seances,
-    premiere: premiere
-      ? { id: premiere.id, jour: premiere.jour, titre: premiere.titre, duree_min: premiere.duree_min, exercices: premiere.exercices_seance?.length ?? 0 }
-      : null,
-  };
+  return tenter(async () => {
+    const r = await executer("arreter_programme", {}, { db: supabase, userId: user.id });
+    revaliderSport();
+    return r;
+  });
 }
 
 export async function noterChargeAction(exerciceSeanceId: string, maj: { charge_kg?: number | null; reps_faites?: number | null; note?: string | null }) {
@@ -167,42 +142,20 @@ export async function passerOnboarding(profil: Profil, etape: number, mode: Mode
 }
 
 /**
- * Dernière réponse : on fige le profil et la façon de s'entraîner. Un programme n'est généré que si on a choisi d'en
- * suivre un (même outil que l'agent) ; à la carte ou avec ses propres séances, l'app est prête telle quelle.
+ * Dernière réponse : on fige le profil et la façon de s'entraîner. Rien n'est généré : les séances et le programme
+ * se créent ensuite à la main (ou avec l'agent).
  */
-export async function terminerOnboarding(profil: Profil, etape: number, mode: ModeSport, debut?: string) {
+export async function terminerOnboarding(profil: Profil, etape: number, mode: ModeSport) {
   const { supabase, user } = await session();
   const params = await executer("regler_sport", { profil, mode, onboarding: { etape, termine: true, passe: false } }, { db: supabase, userId: user.id });
-  const cibles = ciblesDepuisProfil(params.profil);
   revalidatePath("/sport");
   revalidatePath("/sport/programme");
   revalidatePath("/nutrition");
   revalidatePath("/");
-  if (mode !== "programme") return { mode, cibles, programme: null };
-  // « Quand commencer ? » : le noyau cale la date sur un jour de séance (aujourd'hui si c'en est un).
-  const r = await executer("generer_programme", debut ? { debut } : {}, { db: supabase, userId: user.id });
-  const { data: premiere } = await supabase
-    .from("seances")
-    .select("id, jour, titre")
-    .eq("programme_id", r.programme_id)
-    .neq("type", "boxe")
-    .order("jour")
-    .limit(1)
-    .maybeSingle();
-  return { mode, cibles, programme: { debut: r.debut, fin: r.fin, nb_seances: r.nb_seances, semaines: params.semaines, premiere } };
+  return { mode, cibles: ciblesDepuisProfil(params.profil) };
 }
 
-// ---------- S'entraîner aujourd'hui (séance à la carte, favoris) ----------
-
-/** Compose la séance du jour (outil seance_a_la_carte). L'erreur revient en clair : Next masque les messages en production. */
-export async function composerSeanceAction(brut: unknown) {
-  const { supabase, user } = await session();
-  return tenter(async () => {
-    const r = await executer("seance_a_la_carte", SeanceALaCarte.parse(brut), { db: supabase, userId: user.id });
-    revaliderSport();
-    return r;
-  });
-}
+// ---------- S'entraîner aujourd'hui (lancer une de mes séances, favoris) ----------
 
 /** Lance aujourd'hui une de ses séances (outil planifier_seance_perso, une seule fois). */
 export async function lancerMaSeanceAction(modeleId: string, date: string) {
@@ -252,9 +205,11 @@ function revaliderSport() {
 
 export async function modifierProgrammeAction(brut: unknown) {
   const { supabase, user } = await session();
-  const r = await executer("modifier_programme", ModificationProgramme.parse(brut), { db: supabase, userId: user.id });
-  revaliderSport();
-  return r;
+  return tenter(async () => {
+    const r = await executer("modifier_programme", ModificationProgramme.parse(brut), { db: supabase, userId: user.id });
+    revaliderSport();
+    return r;
+  });
 }
 
 export async function creerSeancePersoAction(brut: unknown) {

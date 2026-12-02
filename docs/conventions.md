@@ -5,7 +5,7 @@ Ce qui n'est pas vérifié par `pnpm check` (types, lint, tests, doc des outils)
 ## Langue et nommage
 
 - **Français partout** : identifiants, commentaires, commits, UI, docs. Anglais toléré pour les termes techniques établis (`props`, `hook`, `server action`) et les noms d'exercices du référentiel (affichés via `nomAffiche()`).
-- Variables et fonctions : `camelCase` (`genererProgramme`, `seanceDuJour`). Types et composants : `PascalCase` (`ParametresSport`, `BottomSheet`). Constantes de configuration : `MAJUSCULES` (`PARAMETRES_SPORT_DEFAUT`, `LIBELLES`).
+- Variables et fonctions : `camelCase` (`creerProgramme`, `seanceDuJour`). Types et composants : `PascalCase` (`ParametresSport`, `BottomSheet`). Constantes de configuration : `MAJUSCULES` (`PARAMETRES_SPORT_DEFAUT`, `LIBELLES`).
 - Base et outils MCP : `snake_case` (`exercices_seance`, `cocher_exercice`). Enums en base : valeurs en français sans accent (`prevue`, `en_cours`, `faite`).
 - Fichiers : composants React `PascalCase.tsx` ; le reste `kebab-case.ts` ou le nom imposé par Next (`page.tsx`, `layout.tsx`, `actions.ts`).
 - Pas d'accents dans les identifiants (`duree`, `seance`, `etat`), mais oui dans les chaînes affichées et les commentaires.

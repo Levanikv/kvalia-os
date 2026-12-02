@@ -23,6 +23,7 @@ export const AlimentSortie = z.object({
   portion_g: z.number().nullable().describe("Portion usuelle en grammes, si connue"),
   portion_nom: z.string().nullable(),
   nutriscore: z.string().nullable(),
+  favori: z.boolean().default(false).describe("Dans les favoris de l'utilisateur"),
 });
 export type AlimentSortie = z.infer<typeof AlimentSortie>;
 
@@ -133,7 +134,15 @@ function versSortie(a: Record<string, unknown>): AlimentSortie {
     portion_g: a.portion_g == null ? null : Number(a.portion_g),
     portion_nom: (a.portion_nom as string | null) ?? null,
     nutriscore: (a.nutriscore as string | null) ?? null,
+    favori: false,
   };
+}
+
+/** Identifiants des aliments favoris de l'utilisateur. */
+export async function alimentsFavoris(db: KvaliaClient, userId: string): Promise<Set<string>> {
+  const { data, error } = await db.from("aliments_favoris").select("aliment_id").eq("user_id", userId);
+  if (error) throw error;
+  return new Set((data ?? []).map((x) => x.aliment_id));
 }
 
 export type ResultatRecherche = {
@@ -150,8 +159,17 @@ export type ResultatRecherche = {
 export async function chercherAliments(
   db: KvaliaClient,
   requete: string,
-  options: { limite?: number; distant?: boolean; fetch?: FetchLike } = {},
+  options: { limite?: number; distant?: boolean; fetch?: FetchLike; userId?: string } = {},
 ): Promise<ResultatRecherche> {
+  const r = await rechercher(db, requete, options);
+  if (!options.userId || !r.aliments.length) return r;
+  // Les favoris de l'utilisateur sont marqués et passent devant, dans l'ordre de la recherche.
+  const favoris = await alimentsFavoris(db, options.userId);
+  const marques = r.aliments.map((a) => ({ ...a, favori: favoris.has(a.id) }));
+  return { ...r, aliments: [...marques.filter((a) => a.favori), ...marques.filter((a) => !a.favori)] };
+}
+
+async function rechercher(db: KvaliaClient, requete: string, options: { limite?: number; distant?: boolean; fetch?: FetchLike }): Promise<ResultatRecherche> {
   const limite = options.limite ?? 25;
   const q = normaliser(requete);
   const fetchImpl = options.fetch ?? (globalThis.fetch as unknown as FetchLike | undefined);
@@ -213,4 +231,69 @@ export async function aliment(db: KvaliaClient, id: string): Promise<AlimentSort
   const { data, error } = await db.from("aliments").select(COLONNES).eq("id", id).maybeSingle();
   if (error) throw error;
   return data ? versSortie(data) : null;
+}
+
+// ---------- Aliments perso (ajoutés à la main ou par l'agent) ----------
+
+export const AlimentEntree = z.object({
+  nom: z.string().trim().min(1).max(200),
+  marque: z.string().trim().max(80).nullable().optional(),
+  kcal: z.number().min(0).max(900).describe("kcal pour 100 g (ou 100 ml)"),
+  prot: z.number().min(0).max(100).default(0).describe("protéines, g pour 100 g"),
+  gluc: z.number().min(0).max(100).default(0).describe("glucides, g pour 100 g"),
+  lip: z.number().min(0).max(100).default(0).describe("lipides, g pour 100 g"),
+  fibres: z.number().min(0).max(100).nullable().optional(),
+  portion_g: z.number().positive().max(2000).nullable().optional().describe("Portion usuelle en grammes (un pot, une tranche…)"),
+  portion_nom: z.string().trim().max(40).nullable().optional().describe("Nom de la portion : « 1 pot », « 1 tranche »"),
+  code_barres: z
+    .string()
+    .regex(/^\d{8,14}$/)
+    .nullable()
+    .optional(),
+});
+export type AlimentEntree = z.input<typeof AlimentEntree>;
+
+/** Ajoute un aliment perso à la base (valeurs pour 100 g). Il se retrouve ensuite par chercher_aliment, comme les autres. */
+export async function creerAliment(db: KvaliaClient, userId: string, brut: AlimentEntree): Promise<AlimentSortie> {
+  const e = AlimentEntree.parse(brut);
+  const ligne: TablesInsert<"aliments"> = {
+    id: `perso:${globalThis.crypto.randomUUID()}`,
+    source: "perso",
+    nom: e.nom,
+    nom_recherche: normaliser(`${e.nom} ${e.marque ?? ""}`),
+    marque: e.marque || null,
+    kcal: e.kcal,
+    prot: e.prot,
+    gluc: e.gluc,
+    lip: e.lip,
+    fibres: e.fibres ?? null,
+    portion_g: e.portion_g ?? null,
+    portion_nom: e.portion_nom || null,
+    code_barres: e.code_barres ?? null,
+    cree_par: userId,
+  };
+  const { error } = await db.from("aliments").insert(ligne);
+  if (error) throw error;
+  return versSortie(ligne);
+}
+
+/** Les aliments favoris de l'utilisateur, par ordre alphabétique. */
+export async function listerAlimentsFavoris(db: KvaliaClient, userId: string): Promise<AlimentSortie[]> {
+  const ids = [...(await alimentsFavoris(db, userId))];
+  if (!ids.length) return [];
+  const { data, error } = await db.from("aliments").select(COLONNES).in("id", ids);
+  if (error) throw error;
+  return (data ?? []).map((a) => ({ ...versSortie(a), favori: true })).sort((a, b) => a.nom.localeCompare(b.nom, "fr"));
+}
+
+/** Met un aliment en favori, ou l'en retire. */
+export async function marquerAlimentFavori(db: KvaliaClient, userId: string, alimentId: string, favori: boolean) {
+  if (!favori) {
+    const { error } = await db.from("aliments_favoris").delete().eq("user_id", userId).eq("aliment_id", alimentId);
+    if (error) throw error;
+    return;
+  }
+  if (!(await aliment(db, alimentId))) throw new Error("Aliment introuvable : relance la recherche.");
+  const { error } = await db.from("aliments_favoris").upsert({ user_id: userId, aliment_id: alimentId }, { onConflict: "user_id,aliment_id" });
+  if (error) throw error;
 }

@@ -1,27 +1,22 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { LIBELLES_REPAS, Repas, repasDuMoment } from "@kvalia/core";
+import { LIBELLES_REPAS, listerRecettes, Repas, repasDuMoment } from "@kvalia/core";
 import { Icon } from "@/components/Icon";
 import { ModuleFrame } from "@/components/ModuleFrame";
 import { aujourdhui, session } from "@/lib/session";
 import { jourDepuis } from "../../../sport/lib";
-import { LIBELLES_TAGS } from "../tags";
+import { Etoile } from "../../Etoile";
 import { AjouterRecette } from "./AjouterRecette";
 
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ repas?: string; jour?: string }> };
-type Ingredient = { aliment_id: string | null; nom: string; g: number };
 
 const nf = (n: number) => n.toLocaleString("fr-FR");
 
-/** Fiche recette : macros par portion, ingrédients (grammes), étapes ; « Ajouter au journal » en barre d'action fixe. */
+/** Fiche recette : macros par portion, ingrédients (grammes), étapes ; étoile et « Modifier » en haut, « Ajouter au journal » en barre d'action fixe. */
 export default async function Page({ params, searchParams }: Props) {
   const [{ id }, sp] = await Promise.all([params, searchParams]);
-  const { supabase } = await session();
-  const { data: r } = await supabase
-    .from("recettes")
-    .select("id, nom, repas, tags, temps_min, kcal, prot, gluc, lip, fibres, ingredients_detail, etapes, instructions")
-    .eq("id", id)
-    .maybeSingle();
+  const { supabase, user } = await session();
+  const r = (await listerRecettes(supabase, user.id)).find((x) => x.id === id);
   if (!r) notFound();
   const auj = aujourdhui();
   const jour = jourDepuis(sp.jour, auj);
@@ -29,14 +24,12 @@ export default async function Page({ params, searchParams }: Props) {
   const moment = repasDuMoment();
   const repasPossibles = (r.repas ?? []).map((x) => Repas.safeParse(x)).flatMap((x) => (x.success ? [x.data] : []));
   const repas = demande.success ? demande.data : repasPossibles.includes(moment) ? moment : (repasPossibles[0] ?? moment);
-  // jsonb validé à la lecture : une liste d'ingrédients { nom, g }.
-  const ingredients = (Array.isArray(r.ingredients_detail) ? r.ingredients_detail : []) as Ingredient[];
-  const etapes = r.etapes?.length ? r.etapes : (r.instructions ?? "").split("\n").filter(Boolean);
+  const { ingredients, etapes } = r;
   const macros = [
-    ["Calories", Math.round(Number(r.kcal ?? 0)), "kcal"],
-    ["Protéines", Math.round(Number(r.prot ?? 0)), "g"],
-    ["Glucides", Math.round(Number(r.gluc ?? 0)), "g"],
-    ["Lipides", Math.round(Number(r.lip ?? 0)), "g"],
+    ["Calories", r.kcal, "kcal"],
+    ["Protéines", r.prot, "g"],
+    ["Glucides", r.gluc, "g"],
+    ["Lipides", r.lip, "g"],
   ] as const;
 
   return (
@@ -49,7 +42,15 @@ export default async function Page({ params, searchParams }: Props) {
           <Icon name="chevron_left" size={24} />
         </Link>
       }
-      pied={jour <= auj ? <AjouterRecette recetteId={r.id} nom={r.nom} kcal={Math.round(Number(r.kcal ?? 0))} jour={jour} repasInitial={repas} /> : undefined}
+      action={
+        <span className="flex items-center">
+          <Etoile genre="recette" id={r.id} favori={r.favori} nom={r.nom} />
+          <Link href={`/nutrition/recettes/${r.id}/modifier`} className="kv-iconbtn" aria-label="Modifier la recette">
+            <Icon name="edit" size={22} />
+          </Link>
+        </span>
+      }
+      pied={jour <= auj ? <AjouterRecette recetteId={r.id} nom={r.nom} kcal={r.kcal} jour={jour} repasInitial={repas} /> : undefined}
     >
       <div className="cascade flex flex-col gap-[var(--stack-lg)]">
         <h2 className="type-display-md">{r.nom}</h2>
@@ -70,32 +71,34 @@ export default async function Page({ params, searchParams }: Props) {
               {LIBELLES_REPAS[x]}
             </span>
           ))}
-          {(r.tags ?? [])
-            .filter((t) => LIBELLES_TAGS[t])
-            .map((t) => (
-              <span key={t} className="kv-tag kv-tag-neutral">
-                {LIBELLES_TAGS[t]}
-              </span>
-            ))}
+          {r.tags.map((t) => (
+            <span key={t} className="kv-tag kv-tag-neutral">
+              {t}
+            </span>
+          ))}
         </div>
 
-        <section className="flex flex-col gap-[var(--stack-sm)]">
-          <div className="flex items-baseline justify-between px-[var(--inline-xs)]">
-            <h2 className="type-title-lg">Ingrédients</h2>
-            <span className="kv-mono">pour 1 portion</span>
-          </div>
-          <ul className="overflow-hidden rounded-[var(--radius-card)] border border-line-subtle bg-surface-container-default">
-            {ingredients.map((i) => (
-              <li
-                key={i.nom}
-                className="flex items-baseline justify-between gap-[var(--inline-lg)] border-b border-line-subtle px-[var(--inset-md)] py-[var(--inset-sm)] last:border-b-0"
-              >
-                <span className="type-body-md">{i.nom}</span>
-                <span className="shrink-0 type-label-md tabular-nums">{nf(i.g)} g</span>
-              </li>
-            ))}
-          </ul>
-        </section>
+        {ingredients.length > 0 && (
+          <section className="flex flex-col gap-[var(--stack-sm)]">
+            <div className="flex items-baseline justify-between px-[var(--inline-xs)]">
+              <h2 className="type-title-lg">Ingrédients</h2>
+              <span className="kv-mono">
+                pour {r.portions} portion{r.portions > 1 ? "s" : ""}
+              </span>
+            </div>
+            <ul className="overflow-hidden rounded-[var(--radius-card)] border border-line-subtle bg-surface-container-default">
+              {ingredients.map((i) => (
+                <li
+                  key={i.nom}
+                  className="flex items-baseline justify-between gap-[var(--inline-lg)] border-b border-line-subtle px-[var(--inset-md)] py-[var(--inset-sm)] last:border-b-0"
+                >
+                  <span className="type-body-md">{i.nom}</span>
+                  <span className="shrink-0 type-label-md tabular-nums">{nf(i.g)} g</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
 
         {etapes.length > 0 && (
           <section className="flex flex-col gap-[var(--stack-sm)]">
@@ -110,7 +113,9 @@ export default async function Page({ params, searchParams }: Props) {
             </ol>
           </section>
         )}
-        <p className="px-[var(--inline-xs)] type-body-sm text-fg-tertiary">Macros calculées depuis la table CIQUAL de l’ANSES, pour les quantités indiquées.</p>
+        <p className="px-[var(--inline-xs)] type-body-sm text-fg-tertiary">
+          {ingredients.length ? "Macros par portion, calculées depuis les aliments de la recette." : "Macros par portion, saisies à la main."}
+        </p>
       </div>
     </ModuleFrame>
   );

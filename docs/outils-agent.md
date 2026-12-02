@@ -3,7 +3,7 @@
 > Généré depuis `packages/core/src/tools.ts` par `pnpm doc:outils` — ne pas éditer à la main.
 > Chaque outil est exposé tel quel par `apps/agent` (serveur MCP) et appelé par l'app via `executer()` : même entrée, même sortie, même règle.
 
-48 outils. Ceux marqués **à confirmer** modifient beaucoup de données : l'agent demande avant.
+59 outils. Ceux marqués **à confirmer** modifient beaucoup de données : l'agent demande avant.
 
 ## `ajouter_produit`
 
@@ -78,13 +78,13 @@ Le condensé du jour : rendez-vous, séance, repas, tâches, habitudes, courses,
 
 ## `parametres_sport`
 
-Lit les paramètres du programme sportif (façon de s'entraîner `mode` : programme / a_la_carte / mes_seances, rythme salle/boxe, jours, durée, matériel, objectif, niveau, poids de secours). Ce sont les réglages de l'admin. À lire avant de proposer quoi que ce soit : en mode a_la_carte ou mes_seances, ne pas pousser un programme.
+Lit les réglages Sport : façon de s'entraîner `mode` (programme = ses séances posées sur la semaine ; mes_seances = on lance une de ses séances quand on peut), semaine type du programme (`seances_perso`), jours, durée, matériel, objectif, niveau, poids de secours, profil. Rien n'est généré par l'app : les séances et le programme sont ceux que l'utilisateur a créés.
 
 **Entrée**
 - (aucune)
 
 **Sortie**
-- `mode` : `programme` · `a_la_carte` · `mes_seances` — défaut `"programme"`
+- `mode` : `programme` · `mes_seances` — défaut `"programme"`
 - `rythme` : objet { salle, boxe } — défaut `{"salle":4,"boxe":1}`
 - `jours_salle` : liste de entier — défaut `[1,2,4,5]`
 - `jours_boxe` : liste de entier — défaut `[3]`
@@ -93,7 +93,6 @@ Lit les paramètres du programme sportif (façon de s'entraîner `mode` : progra
 - `objectif` : `hypertrophie` · `force` · `perte_de_gras` · `endurance` — défaut `"hypertrophie"`
 - `niveau` : `beginner` · `intermediate` · `advanced` — défaut `"intermediate"`
 - `semaines` : entier — défaut `12`
-- `methode` : `double_progression` · `progression_lineaire` · `cinq_trois_un` · `seche` · `endurance_musculaire` (optionnel)
 - `poids_kg` : nombre (optionnel)
 - `effort_s_par_serie` : entier — défaut `40`
 - `seances_perso` : liste de objet { jour, modele_id } — défaut `[]`
@@ -102,10 +101,10 @@ Lit les paramètres du programme sportif (façon de s'entraîner `mode` : progra
 
 ## `regler_sport`
 
-Modifie un ou plusieurs paramètres du programme sportif (ex. passer à 3 séances de salle, changer l'objectif). `mode` change la façon de s'entraîner : « programme » (semaines planifiées), « a_la_carte » (séance composée le jour même, voir seance_a_la_carte) ou « mes_seances » (ses propres séances, suivi de la progression) — le programme en cours n'est pas supprimé. Accepte aussi `profil` (réponses de l'onboarding : sexe, âge, taille, poids, objectifs, jours, durée, lieu, matériel, échéance, niveau, douleurs, choix nutrition, `preference_materiel` : mix / poids_libres / machines / poulies, `morpho` : mince / athletique / costaud / rond) — il est fusionné au profil existant et recalcule rythme, jours, durée, objectif, niveau, semaines et matériel ; si le choix nutrition est « ia » ou « saisie », la cible kcal et les protéines suivent. `onboarding` mémorise l'étape où reprendre. Ne régénère pas le programme : appeler generer_programme ensuite.
+Modifie un ou plusieurs réglages Sport (durée d'une séance, matériel, objectif, niveau, poids de secours, `mode` : « programme » ou « mes_seances »). Accepte aussi `profil` (réponses de l'onboarding : sexe, âge, taille, poids, objectifs, jours, durée, lieu, matériel, niveau, douleurs, choix nutrition, `morpho`…) — il est fusionné au profil existant ; si le choix nutrition est « ia » ou « saisie », la cible kcal et les protéines suivent. `onboarding` mémorise l'étape où reprendre. Ne touche ni aux séances ni au programme : pour ça, creer_seance_perso, creer_programme, modifier_programme.
 
 **Entrée**
-- `mode` : `programme` · `a_la_carte` · `mes_seances` — défaut `"programme"` (optionnel)
+- `mode` : `programme` · `mes_seances` — défaut `"programme"` (optionnel)
 - `rythme` : objet { salle, boxe } — défaut `{"salle":4,"boxe":1}` (optionnel)
 - `jours_salle` : liste de entier — défaut `[1,2,4,5]` (optionnel)
 - `jours_boxe` : liste de entier — défaut `[3]` (optionnel)
@@ -114,7 +113,6 @@ Modifie un ou plusieurs paramètres du programme sportif (ex. passer à 3 séanc
 - `objectif` : `hypertrophie` · `force` · `perte_de_gras` · `endurance` — défaut `"hypertrophie"` (optionnel)
 - `niveau` : `beginner` · `intermediate` · `advanced` — défaut `"intermediate"` (optionnel)
 - `semaines` : entier — défaut `12` (optionnel)
-- `methode` : `double_progression` · `progression_lineaire` · `cinq_trois_un` · `seche` · `endurance_musculaire` (optionnel) (optionnel)
 - `poids_kg` : nombre (optionnel) (optionnel)
 - `effort_s_par_serie` : entier — défaut `40` (optionnel)
 - `seances_perso` : liste de objet { jour, modele_id } — défaut `[]` (optionnel)
@@ -122,7 +120,7 @@ Modifie un ou plusieurs paramètres du programme sportif (ex. passer à 3 séanc
 - `onboarding` : objet { etape, termine, passe } (optionnel) (optionnel)
 
 **Sortie**
-- `mode` : `programme` · `a_la_carte` · `mes_seances` — défaut `"programme"`
+- `mode` : `programme` · `mes_seances` — défaut `"programme"`
 - `rythme` : objet { salle, boxe } — défaut `{"salle":4,"boxe":1}`
 - `jours_salle` : liste de entier — défaut `[1,2,4,5]`
 - `jours_boxe` : liste de entier — défaut `[3]`
@@ -131,40 +129,24 @@ Modifie un ou plusieurs paramètres du programme sportif (ex. passer à 3 séanc
 - `objectif` : `hypertrophie` · `force` · `perte_de_gras` · `endurance` — défaut `"hypertrophie"`
 - `niveau` : `beginner` · `intermediate` · `advanced` — défaut `"intermediate"`
 - `semaines` : entier — défaut `12`
-- `methode` : `double_progression` · `progression_lineaire` · `cinq_trois_un` · `seche` · `endurance_musculaire` (optionnel)
 - `poids_kg` : nombre (optionnel)
 - `effort_s_par_serie` : entier — défaut `40`
 - `seances_perso` : liste de objet { jour, modele_id } — défaut `[]`
 - `profil` : objet { sexe, age, taille_cm, poids_kg, activite, objectifs, poids_cible_kg, seances_semaine, jours, duree_min, lieu, salle, materiel_maison, evenement, echeance_semaines, niveau, douleurs, nutrition, morpho, preference_materiel } (optionnel)
 - `onboarding` : objet { etape, termine, passe } (optionnel)
 
-## `generer_programme` — à confirmer
+## `chercher_exercice`
 
-Génère un programme complet (N semaines, blocs de 4 : progression puis décharge) à partir des paramètres et de la bibliothèque d'exercices, en suivant une méthode de référence choisie selon l'objectif et le niveau (voir lister_methodes ; `parametres.methode` en impose une). Les règles suivent les recommandations actuelles (une dizaine de séries par muscle et par semaine, charges progressives ; poids libres et machines se valent, donc le matériel préféré du profil oriente le choix ; la morphologie et les douleurs écartent les exercices mal adaptés) — avant de générer pour quelqu'un dont on ne connaît ni le matériel préféré ni la morphologie, les demander et les enregistrer avec regler_sport (profil). Remplace le programme actif à partir du premier jour (`debut`) : l'ancien s'arrête la veille, ses séances non faites (prévues, sautées, en cours) à partir de cette date sont remplacées — y compris celle du jour si debut = aujourd'hui ; avant cette date il continue ; les séances faites restent et ne sont pas doublées. Repasse la façon de s'entraîner en mode « programme ». Action lourde → confirmer avec l'utilisateur avant.
-
-**Entrée**
-- `debut` : string (date) (optionnel) — Premier jour souhaité (aujourd'hui possible). Un programme commence toujours un jour de séance : si ce jour n'en est pas un, le début passe au prochain jour de séance. Par défaut : le prochain jour de séance à partir de demain. Les séances de l'ancien programme sont remplacées à partir de ce jour.
-- `parametres` : objet { mode, rythme, jours_salle, jours_boxe, duree_min, materiel, objectif, niveau, semaines, methode, poids_kg, effort_s_par_serie, seances_perso, profil, onboarding } (optionnel) — Surcharges ponctuelles ; sinon les réglages enregistrés.
-
-**Sortie**
-- `programme_id` : string (uuid)
-- `nb_seances` : nombre
-- `nb_exercices` : nombre
-- `debut` : string
-- `fin` : string
-- `methode` : string — Nom de la méthode suivie ; détail et sources par lister_methodes
-- `avertissements` : liste de string
-
-## `lister_methodes`
-
-Les méthodes d'entraînement de référence sur lesquelles les programmes sont construits (double progression, progression linéaire, 5/3/1, sèche charges maintenues, endurance musculaire) : pour qui, ce qu'elles prescrivent, la règle de progression et leurs sources. `recommandee` = celle que le générateur prendrait pour le profil actuel (objectif + niveau). À appeler avant generer_programme pour expliquer le choix, ou pour en imposer une autre via parametres.methode si l'utilisateur le demande.
+Cherche dans la bibliothèque d'exercices (1 300 exercices animés) par nom — en anglais comme en salle (« bench press », « lat pulldown ») ou en français —, partie du corps et matériel. Les classiques sortent d'abord. À appeler pour obtenir les `exercice_id` avant creer_seance_perso ou modifier_seance_perso.
 
 **Entrée**
-- (aucune)
+- `requete` : string (trim) (optionnel) — Mots du nom, en anglais comme en salle ou en français (« bench press », « tirage »)
+- `partie` : `chest` · `back` · `shoulders` · `upper arms` · `lower arms` · `upper legs` · `lower legs` · `waist` · `hips` · `cardio` (optionnel) — Partie du corps : pectoraux, dos, épaules, bras, avant-bras, cuisses, mollets, abdos, hanches, cardio
+- `equipement` : `barbell` · `dumbbell` · `cable` · `leverage machine` · `body weight` · `ez barbell` · `smith machine` · `weighted` · `band` · `kettlebell` · `stability ball` · `rope` · `sled machine` (optionnel) — Matériel : barbell, dumbbell, cable, leverage machine, body weight…
+- `limite` : entier — défaut `15`
 
 **Sortie**
-- `recommandee` : `double_progression` · `progression_lineaire` · `cinq_trois_un` · `seche` · `endurance_musculaire`
-- `methodes` : liste de objet { id, nom, pour, resume, progression, objectifs, niveaux, sources }
+- liste de objet { id, nom, nom_fr, partie_corps, muscles, equipement, compose, classique, gif_url }
 
 ## `seance_du_jour`
 
@@ -208,7 +190,7 @@ Déplace une séance pas encore commencée à un autre jour : empêchement (« j
 
 ## `recaler_programme`
 
-Remet le programme d'aplomb après des séances manquées (prévues un jour passé, jamais commencées) : la plus ancienne prend le prochain créneau, les suivantes suivent dans l'ordre, le programme s'allonge d'autant. Rien n'est supprimé. Sans séance manquée, ne fait rien. L'app le fait toute seule à l'ouverture de Sport ; à appeler quand l'utilisateur dit qu'il a raté des séances.
+Remet le programme d'aplomb après des séances manquées (prévues un jour passé, jamais commencées) : la plus ancienne prend le prochain créneau, les suivantes suivent dans l'ordre, le programme s'allonge d'autant. Rien n'est supprimé du programme. Sans séance manquée, ne fait rien. L'app le fait toute seule à l'ouverture de Sport ; à appeler quand l'utilisateur dit qu'il a raté des séances.
 
 **Entrée**
 - (aucune)
@@ -331,29 +313,9 @@ Remplace un exercice d'une séance par un autre (id du référentiel, voir equiv
 - `nom` : string
 - `portee` : `seance` · `programme`
 
-## `seance_a_la_carte`
-
-Compose une séance pour aujourd'hui (ou `jour`), hors programme : « je veux m'entraîner aujourd'hui » → demander le type (full, upper, lower, push, pull, legs) et, si besoin, la durée, puis appeler. Mêmes règles que le programme (classiques d'abord, matériel, niveau, douleurs, séries et reps selon l'objectif). La séance est posée ce jour-là, prête à démarrer (demarrer_seance). Elle ne plaît pas → rappeler avec `variante` + 1 (autre proposition, elle remplace la précédente) ou changer un exercice (equivalents_exercice puis remplacer_exercice, portée « seance »). Elle plaît → proposer de la garder avec enregistrer_seance_favorite. Refuse si une séance du programme est déjà prévue ce jour-là (la faire ou la reporter) ou si une séance est en cours. Une proposition jamais commencée disparaît le lendemain.
-
-**Entrée**
-- `type` : `full` · `upper` · `lower` · `push` · `pull` · `legs`
-- `duree_min` : entier (optionnel) — Durée visée, échauffement compris ; sinon celle des réglages.
-- `jour` : string (date) (optionnel) — Aujourd'hui par défaut ; jamais un jour passé.
-- `variante` : entier — défaut `0` — 0 = la proposition recommandée ; +1 à chaque « propose-m'en une autre » (autres exercices, mêmes muscles).
-
-**Sortie**
-- `seance_id` : string (uuid)
-- `jour` : string
-- `type` : string
-- `titre` : string
-- `duree_min` : nombre
-- `variante` : nombre
-- `remplace` : booléen — Vrai si une proposition non commencée de ce jour a été remplacée
-- `exercices` : liste de objet { exercice_id, nom, series, reps, repos_s }
-
 ## `enregistrer_seance_favorite`
 
-Garde une séance dans « Mes séances » (favori) : ses exercices, séries, reps, repos et charges deviennent une séance perso réutilisable (à relancer avec planifier_seance_perso à une date). Pour une séance à la carte qui a plu, ou n'importe quelle séance qu'on veut refaire. `nom` facultatif (sinon le titre de la séance). Si elle vient déjà d'une séance perso, rend celle-ci (`deja`).
+Garde une séance dans « Mes séances » (favori) : ses exercices, séries, reps, repos et charges deviennent une séance perso réutilisable (à relancer avec planifier_seance_perso à une date). Pour n'importe quelle séance qu'on veut refaire. `nom` facultatif (sinon le titre de la séance). Si elle vient déjà d'une séance perso, rend celle-ci (`deja`).
 
 **Entrée**
 - `seance_id` : string (uuid)
@@ -367,7 +329,7 @@ Garde une séance dans « Mes séances » (favori) : ses exercices, séries, rep
 
 ## `annuler_seance`
 
-Annule une séance hors programme pas encore commencée (proposition à la carte, séance perso posée une seule fois) : elle disparaît du jour. Une séance du programme ne s'annule pas, elle se reporte (deplacer_seance) ; une séance commencée ou faite reste dans l'historique.
+Annule une séance hors programme pas encore commencée (séance perso posée une seule fois) : elle disparaît du jour. Une séance du programme ne s'annule pas, elle se reporte (deplacer_seance) ; une séance commencée ou faite reste dans l'historique.
 
 **Entrée**
 - `seance_id` : string (uuid)
@@ -378,7 +340,7 @@ Annule une séance hors programme pas encore commencée (proposition à la carte
 
 ## `lister_seances_perso`
 
-Liste les séances personnalisées de l'utilisateur (« Mes séances ») : nom, type, exercices (id du référentiel, séries, reps, repos, charge), et les jours de la semaine où elles sont posées dans le programme.
+Liste les séances de l'utilisateur (« Mes séances ») : nom, type, exercices (id du référentiel, séries, reps, repos, charge), et les jours de la semaine où elles sont posées dans le programme.
 
 **Entrée**
 - (aucune)
@@ -388,11 +350,11 @@ Liste les séances personnalisées de l'utilisateur (« Mes séances ») : nom, 
 
 ## `creer_seance_perso`
 
-Crée une séance personnalisée réutilisable (« Mes séances ») : nom, type (full, upper, lower, push, pull, legs, hiit, cardio, maison) et exercices du référentiel dans l'ordre (séries, reps, repos en s, charge facultative). Rester simple et efficace : 5 à 6 exercices classiques, faciles à installer (développé couché, rowing, tirage vertical, squat ou presse, soulevé de terre jambes tendues, curl, extension à la poulie…), gros mouvements d'abord ; pas de variantes exotiques (ballon, à un bras, à genoux, à plat ventre sur banc incliné) sauf demande explicite. Elle n'est pas planifiée : pour la mettre au programme, appeler planifier_seance_perso.
+Crée une séance réutilisable (« Mes séances ») telle que l'utilisateur la décrit : nom, type (full, upper, lower, push, pull, legs, hiit, cardio, maison, boxe) et exercices du référentiel dans l'ordre (séries, reps, repos en s, charge facultative) — les `exercice_id` viennent de chercher_exercice. Une séance de boxe, de cardio ou de HIIT peut ne pas avoir d'exercices (consigne dans `notes`, durée au chrono). Ne rien inventer : demander ce qui manque. Elle n'est pas planifiée : pour la poser, creer_programme (semaine type) ou planifier_seance_perso.
 
 **Entrée**
 - `nom` : string (trim)
-- `type` : `full` · `upper` · `lower` · `push` · `pull` · `legs` · `hiit` · `cardio` · `maison` — défaut `"full"`
+- `type` : `full` · `upper` · `lower` · `push` · `pull` · `legs` · `hiit` · `cardio` · `maison` · `boxe` — défaut `"full"`
 - `notes` : string | null (optionnel)
 - `exercices` : liste de objet { exercice_id, series, reps, repos_s, charge_kg }
 
@@ -408,7 +370,7 @@ Modifie une séance personnalisée (remplace nom, type et toute la liste d'exerc
 
 **Entrée**
 - `nom` : string (trim)
-- `type` : `full` · `upper` · `lower` · `push` · `pull` · `legs` · `hiit` · `cardio` · `maison` — défaut `"full"`
+- `type` : `full` · `upper` · `lower` · `push` · `pull` · `legs` · `hiit` · `cardio` · `maison` · `boxe` — défaut `"full"`
 - `notes` : string | null (optionnel)
 - `exercices` : liste de objet { exercice_id, series, reps, repos_s, charge_kg }
 - `id` : string (uuid)
@@ -421,7 +383,7 @@ Modifie une séance personnalisée (remplace nom, type et toute la liste d'exerc
 
 ## `supprimer_seance_perso` — à confirmer
 
-Supprime une séance personnalisée. Si elle était posée sur un jour de la semaine du programme, ce jour repasse en séance générée à partir d'aujourd'hui. Confirmer avant.
+Supprime une séance personnalisée. Si elle était dans la semaine type du programme, elle en sort : ses séances à venir disparaissent, les autres jours ne bougent pas (un programme qui n'a plus aucune séance s'arrête). Confirmer avant.
 
 **Entrée**
 - `id` : string (uuid)
@@ -432,7 +394,7 @@ Supprime une séance personnalisée. Si elle était posée sur un jour de la sem
 
 ## `planifier_seance_perso`
 
-Met une séance personnalisée au planning : soit chaque semaine un jour donné (jour_semaine 0 = dimanche … 6 = samedi) à partir d'a_partir_de (aujourd'hui par défaut) dans le programme actif — elle remplace la séance générée ce jour-là ; soit une seule fois à une date (remplace la séance de salle non faite prévue ce jour). Demander « chaque semaine ou une fois ? » si ce n'est pas dit.
+Met une séance personnalisée au planning : soit chaque semaine un jour donné (jour_semaine 0 = dimanche … 6 = samedi) à partir d'a_partir_de (aujourd'hui par défaut) dans le programme actif — elle entre dans la semaine type, à la place de la séance du même genre ce jour-là ; soit une seule fois à une date, avec ou sans programme (remplace la séance du même genre, non faite, prévue ce jour). Demander « chaque semaine ou une fois ? » si ce n'est pas dit.
 
 **Entrée**
 - `modele_id` : string (uuid)
@@ -449,23 +411,61 @@ Met une séance personnalisée au planning : soit chaque semaine un jour donné 
 - `jour` : string (optionnel)
 - `remplace` : nombre (optionnel)
 
-## `modifier_programme` — à confirmer
+## `creer_programme` — à confirmer
 
-Modifie le programme actif sans en créer un nouveau : jours de salle (0 = dimanche … 6 = samedi), durée des séances, nombre de semaines (la fin suit), séances perso posées par jour de semaine. Les séances non démarrées à partir d'a_partir_de (aujourd'hui par défaut, jamais avant) sont reposées ; semaines, blocs et phases restent ceux du programme ; faites et en cours ne bougent pas. Pour changer d'objectif, c'est generer_programme. Confirmer avant.
+Crée le programme de l'utilisateur à partir de ses propres séances : une semaine type (`seances` : quelle séance perso quel jour, 0 = dimanche … 6 = samedi) répétée `semaines` fois à partir de `debut` (aujourd'hui par défaut ; le programme commence au premier jour de séance). Les séances doivent exister (lister_seances_perso, sinon creer_seance_perso d'abord). Remplace le programme actif à partir de ce jour : l'ancien s'arrête la veille, ses séances non faites à partir de là disparaissent, les séances faites restent. Passe la façon de s'entraîner en mode « programme ». Confirmer avant.
 
 **Entrée**
-- `jours_salle` : liste de entier (optionnel)
-- `duree_min` : entier (optionnel)
-- `semaines` : entier (optionnel)
-- `seances_perso` : liste de objet { jour, modele_id } (optionnel)
-- `a_partir_de` : string (date) (optionnel)
+- `nom` : string (trim) — défaut `"Mon programme"`
+- `semaines` : entier — défaut `8` — Durée du programme en semaines
+- `seances` : liste de objet { jour, modele_id } — La semaine type : quelle séance perso quel jour. Un jour porte au plus une séance de salle, plus la boxe.
+- `debut` : string (date) (optionnel) — Premier jour souhaité (aujourd'hui par défaut). Le programme commence au premier jour de séance à partir de cette date.
 
 **Sortie**
 - `programme_id` : string (uuid)
+- `nom` : string
+- `debut` : string
+- `fin` : string
+- `nb_seances` : nombre
+- `nb_exercices` : nombre
+
+## `programme_actif`
+
+Le programme en cours : nom, début, fin, nombre de semaines, semaine type (séance perso par jour) et avancement (séances faites / prévues). `programme` est nul s'il n'y en a pas — proposer alors d'en créer un (creer_programme) ou de lancer une séance (planifier_seance_perso à une date).
+
+**Entrée**
+- (aucune)
+
+**Sortie**
+- `programme` : objet { id, nom, debut, fin, semaines, semaine_type, seances } | null
+
+## `modifier_programme` — à confirmer
+
+Modifie le programme actif sans en créer un nouveau : nom, nombre de semaines (la fin suit), semaine type (`seances`, en entier : elle remplace l'ancienne). Les séances non démarrées à partir d'a_partir_de (aujourd'hui par défaut, jamais avant) sont reposées ; faites et en cours ne bougent pas. Confirmer avant.
+
+**Entrée**
+- `nom` : string (trim) (optionnel)
+- `semaines` : entier (optionnel)
+- `seances` : liste de objet { jour, modele_id } (optionnel) — La nouvelle semaine type, en entier (elle remplace l'ancienne)
+- `a_partir_de` : string (date) (optionnel) — Jour à partir duquel reposer les séances (aujourd'hui par défaut, jamais avant)
+
+**Sortie**
+- `programme_id` : string (uuid)
+- `nom` : string
 - `depuis` : string
 - `fin` : string
 - `nb_seances` : nombre
-- `avertissements` : liste de string
+
+## `arreter_programme` — à confirmer
+
+Arrête le programme actif : ses séances à venir pas commencées disparaissent, les séances faites restent dans l'historique, les séances perso ne sont pas touchées. Sans programme actif, ne fait rien (`programme_id` nul). Confirmer avant.
+
+**Entrée**
+- (aucune)
+
+**Sortie**
+- `programme_id` : string (uuid) | null
+- `seances_supprimees` : nombre
 
 ## `reinitialiser_sport` — à confirmer
 
@@ -566,15 +566,46 @@ Supprime un défi et tout son historique. Irréversible : pour simplement l'arr�
 
 ## `chercher_aliment`
 
-Cherche un aliment dans la base (3 000 aliments génériques de la table CIQUAL de l'ANSES + produits de marque d'Open Food Facts) par nom (« skyr », « riz basmati cuit ») ou par code-barres. Rend les valeurs pour 100 g et la portion usuelle. À appeler avant ajouter_au_journal pour obtenir l'aliment_id.
+Cherche un aliment dans la base (3 000 aliments génériques de la table CIQUAL de l'ANSES + produits de marque d'Open Food Facts + aliments perso) par nom (« skyr », « riz basmati cuit ») ou par code-barres. Rend les valeurs pour 100 g et la portion usuelle ; les favoris de l'utilisateur sortent d'abord. À appeler avant ajouter_au_journal, creer_recette ou creer_repas pour obtenir l'aliment_id. Introuvable → creer_aliment.
 
 **Entrée**
 - `requete` : string (trim) — Nom de l'aliment ou code-barres (8 à 14 chiffres)
 - `distant` : booléen — défaut `true` — Interroger aussi Open Food Facts (produits de marque)
 
 **Sortie**
-- `aliments` : liste de objet { id, nom, marque, source, kcal, prot, gluc, lip, fibres, portion_g, portion_nom, nutriscore }
+- `aliments` : liste de objet { id, nom, marque, source, kcal, prot, gluc, lip, fibres, portion_g, portion_nom, nutriscore, favori }
 - `open_food_facts` : `consulte` · `ignore` · `indisponible`
+
+## `creer_aliment`
+
+Ajoute un aliment perso à la base, avec ses valeurs pour 100 g (kcal, protéines, glucides, lipides, fibres) lues sur l'étiquette ou données par l'utilisateur — ne pas les inventer. Portion usuelle facultative (« 1 pot » = 150 g). Il se retrouve ensuite par chercher_aliment.
+
+**Entrée**
+- `nom` : string (trim)
+- `marque` : string (trim) | null (optionnel)
+- `kcal` : nombre — kcal pour 100 g (ou 100 ml)
+- `prot` : nombre — défaut `0` — protéines, g pour 100 g
+- `gluc` : nombre — défaut `0` — glucides, g pour 100 g
+- `lip` : nombre — défaut `0` — lipides, g pour 100 g
+- `fibres` : nombre | null (optionnel)
+- `portion_g` : nombre | null (optionnel) — Portion usuelle en grammes (un pot, une tranche…)
+- `portion_nom` : string (trim) | null (optionnel) — Nom de la portion : « 1 pot », « 1 tranche »
+- `code_barres` : string (regex) | null (optionnel)
+
+**Sortie**
+- `id` : string
+- `nom` : string
+- `marque` : string | null
+- `source` : string — ciqual (aliment générique), off (produit Open Food Facts) ou perso
+- `kcal` : nombre — pour 100 g
+- `prot` : nombre
+- `gluc` : nombre
+- `lip` : nombre
+- `fibres` : nombre | null
+- `portion_g` : nombre | null — Portion usuelle en grammes, si connue
+- `portion_nom` : string | null
+- `nutriscore` : string | null
+- `favori` : booléen — défaut `false` — Dans les favoris de l'utilisateur
 
 ## `journal_du_jour`
 
@@ -599,11 +630,9 @@ Le journal alimentaire d'un jour (aujourd'hui par défaut) : cible kcal (base + 
 
 ## `ajouter_au_journal`
 
-Note quelque chose de mangé : un aliment de la base (aliment_id de chercher_aliment + quantite_g), une recette (recette_id + portions) ou une saisie libre (libelle + kcal, et si possible prot / gluc / lip). Sans repas précisé, c'est le repas du moment. « J'ai mangé 150 g de skyr » → chercher_aliment puis cet outil.
+Note quelque chose de mangé : un aliment de la base (aliment_id de chercher_aliment + quantite_g), une recette (recette_id + portions) ou une saisie libre (libelle + kcal, et si possible prot / gluc / lip). Sans repas précisé, c'est le repas du moment. « J'ai mangé 150 g de skyr » → chercher_aliment puis cet outil. Pour un repas enregistré entier : noter_repas.
 
 **Entrée**
-- `jour` : string (date) (optionnel) — Jour concerné (aujourd'hui par défaut)
-- `repas` : `petit_dej` · `collation` · `dejeuner` · `encas` · `diner` (optionnel) — petit_dej, collation (matin), dejeuner, encas (après-midi), diner ; par défaut le repas du moment
 - `aliment_id` : string (optionnel) — Identifiant d'un aliment trouvé par chercher_aliment (avec quantite_g)
 - `quantite_g` : nombre (optionnel) — Quantité en grammes (ou ml) pour un aliment
 - `recette_id` : string (uuid) (optionnel) — Identifiant d'une recette (avec portions)
@@ -613,6 +642,8 @@ Note quelque chose de mangé : un aliment de la base (aliment_id de chercher_ali
 - `prot` : nombre (optionnel)
 - `gluc` : nombre (optionnel)
 - `lip` : nombre (optionnel)
+- `jour` : string (date) (optionnel) — Jour concerné (aujourd'hui par défaut)
+- `repas` : `petit_dej` · `collation` · `dejeuner` · `encas` · `diner` (optionnel) — petit_dej, collation (matin), dejeuner, encas (après-midi), diner ; par défaut le repas du moment
 
 **Sortie**
 - `id` : string (uuid)
@@ -669,33 +700,205 @@ Refait un repas à l'identique : recopie dans le journal du jour (aujourd'hui pa
 
 ## `lister_recettes`
 
-Les recettes avec leurs macros par portion, les repas où elles ont leur place et leurs étiquettes (riche_proteines, avant_seance, apres_seance, seche, masse, leger, rapide, vegetarien, batch). `perso` et `utilisations` disent lesquelles sont « ses » recettes (créées par lui, ou déjà notées au journal). Filtrable par repas.
+Les recettes de l'utilisateur (celles qu'il a créées, lui ou l'agent) : macros par portion, ingrédients, étapes, repas où elles ont leur place, favori, nombre de fois notées. Favoris d'abord. Filtrable par repas ou favoris seulement.
 
 **Entrée**
 - `repas` : `petit_dej` · `collation` · `dejeuner` · `encas` · `diner` (optionnel)
+- `favoris` : booléen (optionnel) — true : seulement les favoris
 
 **Sortie**
-- liste de objet { id, nom, repas, tags, temps_min, kcal, prot, gluc, lip, fibres, perso, utilisations }
+- liste de objet { id, nom, repas, tags, temps_min, portions, kcal, prot, gluc, lip, fibres, favori, ingredients, etapes, utilisations }
 
-## `suggerer_repas`
+## `creer_recette`
 
-« Il me reste 300 kcal, je mange quoi ? » : pour un repas (celui du moment par défaut), calcule le budget de calories à partir de ce qu'il reste aujourd'hui et propose les recettes les mieux adaptées — au plus près du budget, en comblant les protéines manquantes, et selon le sport (glucides avant la séance, protéines après, léger en sèche, dense en prise de muscle). `budget_kcal` impose un budget précis.
+Ajoute une recette à la base de l'utilisateur. Avec des `ingredients` (aliment_id de chercher_aliment + grammes pour toute la recette) et le nombre de `portions`, les macros par portion sont calculées ; sans ingrédients, donner les macros par portion à la main (kcal au moins). Étapes et étiquettes facultatives. Elle se note ensuite avec ajouter_au_journal (recette_id + portions).
 
 **Entrée**
-- `jour` : string (date) (optionnel)
-- `repas` : `petit_dej` · `collation` · `dejeuner` · `encas` · `diner` (optionnel)
-- `budget_kcal` : entier (optionnel)
+- `nom` : string (trim)
+- `repas` : liste de `petit_dej` · `collation` · `dejeuner` · `encas` · `diner` — défaut `[]` — Repas où elle a sa place (vide = tous)
+- `portions` : entier — défaut `1` — Nombre de portions que donne la recette
+- `temps_min` : entier | null (optionnel)
+- `ingredients` : liste de objet { aliment_id, quantite_g } — défaut `[]` — Les aliments de la recette : les macros par portion en sont calculées
+- `kcal` : nombre (optionnel) — Par portion — seulement sans ingrédients (recette saisie à la main)
+- `prot` : nombre (optionnel)
+- `gluc` : nombre (optionnel)
+- `lip` : nombre (optionnel)
+- `fibres` : nombre | null (optionnel)
+- `etapes` : liste de string (trim) — défaut `[]`
+- `tags` : liste de string (trim) — défaut `[]` — Étiquettes libres
+- `favori` : booléen (optionnel)
+
+**Sortie**
+- `id` : string (uuid)
+- `nom` : string
+- `repas` : liste de string
+- `tags` : liste de string
+- `temps_min` : nombre | null
+- `portions` : nombre — nombre de portions que donne la recette
+- `kcal` : nombre — par portion
+- `prot` : nombre
+- `gluc` : nombre
+- `lip` : nombre
+- `fibres` : nombre | null
+- `favori` : booléen
+- `ingredients` : liste de objet { aliment_id, nom, g }
+- `etapes` : liste de string
+- `utilisations` : nombre — nombre de fois où elle a été notée au journal
+
+## `modifier_recette`
+
+Modifie une recette (seuls les champs donnés changent). De nouveaux `ingredients` (la liste entière) ou un autre nombre de `portions` recalculent les macros. Les lignes déjà notées au journal ne bougent pas.
+
+**Entrée**
+- `nom` : string (trim) (optionnel)
+- `repas` : liste de `petit_dej` · `collation` · `dejeuner` · `encas` · `diner` — défaut `[]` (optionnel) — Repas où elle a sa place (vide = tous)
+- `portions` : entier — défaut `1` (optionnel) — Nombre de portions que donne la recette
+- `temps_min` : entier | null (optionnel) (optionnel)
+- `ingredients` : liste de objet { aliment_id, quantite_g } — défaut `[]` (optionnel) — Les aliments de la recette : les macros par portion en sont calculées
+- `kcal` : nombre (optionnel) (optionnel) — Par portion — seulement sans ingrédients (recette saisie à la main)
+- `prot` : nombre (optionnel) (optionnel)
+- `gluc` : nombre (optionnel) (optionnel)
+- `lip` : nombre (optionnel) (optionnel)
+- `fibres` : nombre | null (optionnel) (optionnel)
+- `etapes` : liste de string (trim) — défaut `[]` (optionnel)
+- `tags` : liste de string (trim) — défaut `[]` (optionnel) — Étiquettes libres
+- `favori` : booléen (optionnel) (optionnel)
+- `id` : string (uuid)
+
+**Sortie**
+- `id` : string (uuid)
+- `nom` : string
+- `repas` : liste de string
+- `tags` : liste de string
+- `temps_min` : nombre | null
+- `portions` : nombre — nombre de portions que donne la recette
+- `kcal` : nombre — par portion
+- `prot` : nombre
+- `gluc` : nombre
+- `lip` : nombre
+- `fibres` : nombre | null
+- `favori` : booléen
+- `ingredients` : liste de objet { aliment_id, nom, g }
+- `etapes` : liste de string
+- `utilisations` : nombre — nombre de fois où elle a été notée au journal
+
+## `supprimer_recette` — à confirmer
+
+Retire une recette de la base. Ce qui a déjà été noté au journal reste. Confirmer avant.
+
+**Entrée**
+- `id` : string (uuid)
+
+**Sortie**
+- `id` : string (uuid)
+- `supprime` : booléen
+
+## `lister_repas`
+
+Les repas enregistrés de l'utilisateur (« Mes repas ») : un nom et plusieurs éléments (aliments, recettes, saisies libres) avec leurs macros, à noter d'un geste avec noter_repas. Favoris d'abord.
+
+**Entrée**
+- `favoris` : booléen (optionnel) — true : seulement les favoris
+
+**Sortie**
+- liste de objet { id, nom, repas, favori, kcal, prot, gluc, lip, elements }
+
+## `creer_repas`
+
+Enregistre un repas réutilisable (« mon petit-déj habituel ») : soit ses `elements` (aliment_id + quantite_g, recette_id + portions, ou libelle + kcal), soit `depuis` = ce qui a été noté au journal tel jour à tel repas. `repas` = le repas où il sera noté par défaut. Ne note rien au journal : pour ça, noter_repas.
+
+**Entrée**
+- `nom` : string (trim)
+- `repas` : `petit_dej` · `collation` · `dejeuner` · `encas` · `diner` | null (optionnel) — Repas habituel (facultatif) : celui où il sera noté par défaut
+- `elements` : liste de objet { aliment_id, quantite_g, recette_id, portions, libelle, kcal, prot, gluc, lip } (optionnel) — Ce qui compose le repas : aliments, recettes ou saisies libres
+- `depuis` : objet { jour, repas } (optionnel) — À la place d'`elements` : reprendre ce qui a été noté au journal ce jour-là, à ce repas
+- `favori` : booléen (optionnel)
+
+**Sortie**
+- `id` : string (uuid)
+- `nom` : string
+- `repas` : `petit_dej` · `collation` · `dejeuner` · `encas` · `diner` | null — repas habituel, s'il y en a un
+- `favori` : booléen
+- `kcal` : nombre
+- `prot` : nombre
+- `gluc` : nombre
+- `lip` : nombre
+- `elements` : liste de objet { libelle, kcal, prot, gluc, lip, fibres, aliment_id, quantite_g, recette_id, portions }
+
+## `modifier_repas`
+
+Modifie un repas enregistré : nom, repas habituel, favori, ou `elements` (la liste entière, elle remplace l'ancienne).
+
+**Entrée**
+- `nom` : string (trim) (optionnel)
+- `repas` : `petit_dej` · `collation` · `dejeuner` · `encas` · `diner` | null (optionnel) (optionnel) — Repas habituel (facultatif) : celui où il sera noté par défaut
+- `elements` : liste de objet { aliment_id, quantite_g, recette_id, portions, libelle, kcal, prot, gluc, lip } (optionnel) (optionnel) — Ce qui compose le repas : aliments, recettes ou saisies libres
+- `favori` : booléen (optionnel) (optionnel)
+- `id` : string (uuid)
+
+**Sortie**
+- `id` : string (uuid)
+- `nom` : string
+- `repas` : `petit_dej` · `collation` · `dejeuner` · `encas` · `diner` | null — repas habituel, s'il y en a un
+- `favori` : booléen
+- `kcal` : nombre
+- `prot` : nombre
+- `gluc` : nombre
+- `lip` : nombre
+- `elements` : liste de objet { libelle, kcal, prot, gluc, lip, fibres, aliment_id, quantite_g, recette_id, portions }
+
+## `supprimer_repas` — à confirmer
+
+Supprime un repas enregistré. Ce qui a déjà été noté au journal reste. Confirmer avant.
+
+**Entrée**
+- `id` : string (uuid)
+
+**Sortie**
+- `id` : string (uuid)
+- `supprime` : booléen
+
+## `noter_repas`
+
+Note un repas enregistré au journal : tous ses éléments d'un coup, au jour donné (aujourd'hui par défaut) et au repas donné (par défaut son repas habituel, sinon le repas du moment). « J'ai pris mon petit-déj habituel » → lister_repas puis cet outil.
+
+**Entrée**
+- `repas_id` : string (uuid) — Repas enregistré (lister_repas)
+- `jour` : string (date) (optionnel) — Jour où le noter (aujourd'hui par défaut)
+- `repas` : `petit_dej` · `collation` · `dejeuner` · `encas` · `diner` (optionnel) — Par défaut : le repas habituel du repas enregistré, sinon le repas du moment
 
 **Sortie**
 - `jour` : string
 - `repas` : `petit_dej` · `collation` · `dejeuner` · `encas` · `diner`
-- `libelle_repas` : string
-- `reste_kcal` : nombre
-- `reste_proteines` : nombre
-- `budget_kcal` : nombre
-- `sport` : objet { objectif, seance_a_venir, seance_faite }
-- `message` : string
-- `suggestions` : liste de objet { id, nom, repas, tags, temps_min, kcal, prot, gluc, lip, fibres, perso, utilisations, portions, raison }
+- `nom` : string
+- `lignes` : nombre
+- `kcal` : nombre
+
+## `marquer_favori`
+
+Met en favori (ou retire, favori=false) un aliment, une recette ou un repas enregistré. Les favoris sortent en premier dans les recherches et les listes, et dans l'écran d'ajout de l'app.
+
+**Entrée**
+- `genre` : `aliment` · `recette` · `repas`
+- `id` : string — Identifiant de l'aliment, de la recette ou du repas enregistré
+- `favori` : booléen — défaut `true` — false pour le retirer des favoris
+
+**Sortie**
+- `genre` : `aliment` · `recette` · `repas`
+- `id` : string
+- `favori` : booléen
+
+## `lister_favoris`
+
+Tous les favoris Nutrition de l'utilisateur : aliments, recettes et repas enregistrés.
+
+**Entrée**
+- (aucune)
+
+**Sortie**
+- `aliments` : liste de objet { id, nom, marque, source, kcal, prot, gluc, lip, fibres, portion_g, portion_nom, nutriscore, favori }
+- `recettes` : liste de objet { id, nom, repas, tags, temps_min, portions, kcal, prot, gluc, lip, fibres, favori, ingredients, etapes, utilisations }
+- `repas` : liste de objet { id, nom, repas, favori, kcal, prot, gluc, lip, elements }
 
 ## `connecter_tiime`
 

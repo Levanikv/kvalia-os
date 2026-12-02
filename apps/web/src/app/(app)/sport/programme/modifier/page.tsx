@@ -1,32 +1,26 @@
 import { redirect } from "next/navigation";
-import { chargerModeles, dureeModele, LIBELLES, parametresSport } from "@kvalia/core";
 import { aujourdhui, session } from "@/lib/session";
-import { decaler } from "../../lib";
-import { EditeurProgramme } from "./EditeurProgramme";
+import { donneesProgramme } from "../donnees";
+import { EditeurProgramme } from "../EditeurProgramme";
+
+export const metadata = { title: "Modifier le programme · Sport" };
 
 /**
- * Modifier le programme actif (sans en recréer un) : semaine type jour par jour (repos, séance générée ou une de
- * mes séances), durée, nombre de semaines, à partir de quand. Outil du noyau : modifier_programme.
+ * Modifier le programme actif (sans en recréer un) : nom, semaine type jour par jour (mes séances), nombre de
+ * semaines, à partir de quand — ou l'arrêter. Outils du noyau : modifier_programme, arreter_programme.
  */
 export default async function Page() {
   const { supabase, user } = await session();
-  const { data: prog } = await supabase.from("programmes").select("id, nom, debut, fin, rythme").eq("actif", true).maybeSingle();
-  if (!prog) redirect("/sport/programme/nouveau");
-  const [params, modeles] = await Promise.all([parametresSport(supabase, user.id), chargerModeles(supabase, user.id)]);
-  const auj = aujourdhui();
-  const js = new Date(auj + "T12:00:00Z").getUTCDay();
-  const r = (prog.rythme ?? {}) as { objectif?: string };
+  const d = await donneesProgramme(supabase, user.id);
+  if (!d.prog) redirect("/sport/programme/nouveau");
+  const semaines = (d.prog.rythme as { semaines?: number } | null)?.semaines ?? d.params.semaines;
   return (
     <EditeurProgramme
-      programme={{ debut: prog.debut, fin: prog.fin, objectif: r.objectif ? (LIBELLES.objectif[r.objectif] ?? prog.nom) : prog.nom }}
-      initial={{
-        jours_salle: [...new Set(params.jours_salle)].slice(0, Math.max(params.rythme.salle, 1)),
-        seances_perso: params.seances_perso.filter((x) => modeles[x.modele_id]),
-        duree_min: params.duree_min,
-        semaines: params.semaines,
-      }}
-      modeles={Object.values(modeles).map((m) => ({ id: m.id, nom: m.nom, nb: m.exercices.length, duree: dureeModele(m.exercices) }))}
-      dates={{ aujourdhui: auj, demain: decaler(auj, 1), lundi: decaler(auj, js === 1 ? 7 : (8 - js) % 7) }}
+      programme={{ nom: d.prog.nom, debut: d.prog.debut }}
+      remplace={false}
+      initial={{ nom: d.prog.nom, semaines, seances: d.semaineType }}
+      modeles={d.modeles}
+      aujourdhui={aujourdhui()}
     />
   );
 }

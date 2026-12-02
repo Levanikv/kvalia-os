@@ -1,6 +1,6 @@
 # 0012 — Chaque programme suit une méthode de référence, sourcée
 
-**Date** : 22 nov. 2026 · **Statut** : acceptée · complète les ADR 0007 et 0011
+**Date** : 22 nov. 2026 · **Statut** : remplacée par [0022](0022-sport-nutrition-sans-generation.md) (plus de génération) · complète les ADR 0007 et 0011
 
 ## Contexte
 
