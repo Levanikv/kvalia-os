@@ -21,6 +21,8 @@ export async function donneesEditeur(db: SupabaseClient<Database>) {
   }));
   const auj = aujourdhui();
   const js = new Date(auj + "T12:00:00Z").getUTCDay();
-  const { data: prog } = await db.from("programmes").select("id").eq("actif", true).maybeSingle();
-  return { refs, dates: { aujourdhui: auj, lundi: decaler(auj, js === 1 ? 7 : (8 - js) % 7) }, programmeActif: !!prog };
+  const { data: prog } = await db.from("programmes").select("id, rythme").eq("actif", true).maybeSingle();
+  // « Chaque semaine » s'ajoute à la semaine type d'un programme créé à la main ; un programme généré avant l'ADR 0022 n'en a pas.
+  const programmeActif = !!prog && Array.isArray((prog.rythme as { seances?: unknown } | null)?.seances);
+  return { refs, dates: { aujourdhui: auj, lundi: decaler(auj, js === 1 ? 7 : (8 - js) % 7) }, programmeActif };
 }

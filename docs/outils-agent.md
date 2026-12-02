@@ -115,7 +115,6 @@ Modifie un ou plusieurs réglages Sport (durée d'une séance, matériel, object
 - `semaines` : entier — défaut `12` (optionnel)
 - `poids_kg` : nombre (optionnel) (optionnel)
 - `effort_s_par_serie` : entier — défaut `40` (optionnel)
-- `seances_perso` : liste de objet { jour, modele_id } — défaut `[]` (optionnel)
 - `profil` : objet { sexe, age, taille_cm, poids_kg, activite, objectifs, poids_cible_kg, seances_semaine, jours, duree_min, lieu, salle, materiel_maison, evenement, echeance_semaines, niveau, douleurs, nutrition, morpho, preference_materiel } (optionnel) (optionnel)
 - `onboarding` : objet { etape, termine, passe } (optionnel) (optionnel)
 
@@ -394,7 +393,7 @@ Supprime une séance personnalisée. Si elle était dans la semaine type du prog
 
 ## `planifier_seance_perso`
 
-Met une séance personnalisée au planning : soit chaque semaine un jour donné (jour_semaine 0 = dimanche … 6 = samedi) à partir d'a_partir_de (aujourd'hui par défaut) dans le programme actif — elle entre dans la semaine type, à la place de la séance du même genre ce jour-là ; soit une seule fois à une date, avec ou sans programme (remplace la séance du même genre, non faite, prévue ce jour). Demander « chaque semaine ou une fois ? » si ce n'est pas dit.
+Met une séance personnalisée au planning : soit chaque semaine un jour donné (jour_semaine 0 = dimanche … 6 = samedi) à partir d'a_partir_de (aujourd'hui par défaut) dans le programme actif — elle entre dans la semaine type, à la place de la séance du même genre ce jour-là ; soit une seule fois à une date, avec ou sans programme (remplace la séance du même genre, non faite, prévue ce jour ; un jour sans séance du programme, elle reste hors programme et peut s'annuler). Demander « chaque semaine ou une fois ? » si ce n'est pas dit.
 
 **Entrée**
 - `modele_id` : string (uuid)
@@ -437,11 +436,11 @@ Le programme en cours : nom, début, fin, nombre de semaines, semaine type (séa
 - (aucune)
 
 **Sortie**
-- `programme` : objet { id, nom, debut, fin, semaines, semaine_type, seances } | null
+- `programme` : objet { id, nom, debut, fin, semaines, manuel, semaine_type, seances } | null
 
 ## `modifier_programme` — à confirmer
 
-Modifie le programme actif sans en créer un nouveau : nom, nombre de semaines (la fin suit), semaine type (`seances`, en entier : elle remplace l'ancienne). Les séances non démarrées à partir d'a_partir_de (aujourd'hui par défaut, jamais avant) sont reposées ; faites et en cours ne bougent pas. Confirmer avant.
+Modifie le programme actif sans en créer un nouveau : nom, nombre de semaines (la fin suit), semaine type (`seances`, en entier : elle remplace l'ancienne). Changer seulement le nom ne touche à aucune séance. Si la semaine type ou la durée changent, les séances non démarrées à partir d'a_partir_de (aujourd'hui par défaut, jamais avant) sont reposées — reports et remplacements d'exercices compris ; faites et en cours ne bougent pas. Sur un programme généré par l'ancienne version (programme_actif.manuel = false), donner `seances` remplace ses séances générées à venir : le dire avant. Confirmer avant.
 
 **Entrée**
 - `nom` : string (trim) (optionnel)

@@ -270,7 +270,15 @@ export async function executer<T extends ToolName>(nom: T, entree: ToolInput<T>,
       const actuels = await parametresSport(ctx.db, ctx.userId);
       const profil = e.profil ? { ...(actuels.profil ?? {}), ...e.profil } : actuels.profil;
       const onboarding = e.onboarding ? { ...(actuels.onboarding ?? {}), ...e.onboarding } : actuels.onboarding;
-      let fusion = ParametresSport.parse({ ...actuels, ...e, rythme: { ...actuels.rythme, ...(e.rythme ?? {}) }, profil, onboarding });
+      // La semaine type appartient au programme (creer_programme, modifier_programme) : elle ne se règle pas ici.
+      let fusion = ParametresSport.parse({
+        ...actuels,
+        ...e,
+        rythme: { ...actuels.rythme, ...(e.rythme ?? {}) },
+        profil,
+        onboarding,
+        seances_perso: actuels.seances_perso,
+      });
       // Des réponses d'onboarding arrivent : elles règlent le sport, et la nutrition si l'utilisateur l'a choisi.
       if (e.profil) {
         fusion = appliquerProfil(fusion, fusion.profil);

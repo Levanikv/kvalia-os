@@ -14,6 +14,8 @@ type Props = {
   programme: { nom: string; debut: string } | null;
   /** Un programme est déjà en cours : en créer un le remplace. */
   remplace: boolean;
+  /** Programme généré par l'ancienne version : lui donner une semaine type remplace ses séances générées à venir. */
+  herite: boolean;
   initial: { nom: string; semaines: number; seances: Case[] };
   modeles: Array<{ id: string; nom: string; type: string; nb: number; duree: number }>;
   aujourdhui: string;
@@ -36,7 +38,7 @@ const parJour = (seances: Case[]) =>
  * les séances posées sont celles que j'ai créées. Sert à créer un programme (creer_programme) et à modifier
  * le programme actif (modifier_programme).
  */
-export function EditeurProgramme({ programme, remplace, initial, modeles, aujourdhui }: Props) {
+export function EditeurProgramme({ programme, remplace, herite, initial, modeles, aujourdhui }: Props) {
   const router = useRouter();
   const [, start] = useTransition();
   const [nom, setNom] = useState(initial.nom);
@@ -68,7 +70,13 @@ export function EditeurProgramme({ programme, remplace, initial, modeles, aujour
     setErreur(null);
     start(async () => {
       const r = programme
-        ? await modifierProgrammeAction({ nom: nom.trim(), semaines, seances, a_partir_de: depuis })
+        ? await modifierProgrammeAction({
+            nom: nom.trim() || undefined,
+            // On n'envoie que ce qui change : le noyau ne repose les séances que si la semaine type ou la durée bougent.
+            semaines: semaines !== initial.semaines ? semaines : undefined,
+            seances: JSON.stringify(jours) !== JSON.stringify(parJour(initial.seances)) ? seances : undefined,
+            a_partir_de: depuis,
+          })
         : await creerProgrammeAction({ nom: nom.trim() || undefined, semaines, seances, debut: depuis });
       if (!r.ok) {
         setEnvoi(false);
@@ -108,7 +116,7 @@ export function EditeurProgramme({ programme, remplace, initial, modeles, aujour
         <button
           type="button"
           onClick={enregistrer}
-          disabled={!changements || envoi || seances.length === 0}
+          disabled={!changements || envoi || (seances.length === 0 && !(herite && nom.trim() !== initial.nom))}
           className="kv-btn kv-btn-primary kv-btn-xl kv-btn-block"
         >
           <span className="kv-btn-label">{envoi ? "Un instant…" : programme ? "Enregistrer les modifications" : "Créer mon programme"}</span>
@@ -118,6 +126,12 @@ export function EditeurProgramme({ programme, remplace, initial, modeles, aujour
       {erreur && (
         <p role="alert" className="rounded-[var(--radius-input)] bg-feedback-danger-subtle p-[var(--inset-sm)] type-body-sm text-feedback-danger-text">
           {erreur}
+        </p>
+      )}
+      {herite && (
+        <p className="rounded-[var(--radius-input)] bg-surface-container-sunken p-[var(--inset-sm)] type-body-sm text-fg-secondary">
+          Ce programme a été généré par l’ancienne version. Si tu poses tes séances sur la semaine, ses séances générées à venir sont remplacées par les
+          tiennes. Changer seulement le nom ne touche à rien.
         </p>
       )}
       {!programme && remplace && (

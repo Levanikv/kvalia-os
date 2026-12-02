@@ -212,32 +212,41 @@ export async function modifierProgrammeAction(brut: unknown) {
   });
 }
 
+// Ces actions rendent l'erreur en clair (`tenter`) : en production, Next masque le message d'une erreur levée.
 export async function creerSeancePersoAction(brut: unknown) {
   const { supabase, user } = await session();
-  const r = await executer("creer_seance_perso", ModeleSeanceEntree.parse(brut), { db: supabase, userId: user.id });
-  revalidatePath("/sport/programme");
-  return r;
+  return tenter(async () => {
+    const r = await executer("creer_seance_perso", ModeleSeanceEntree.parse(brut), { db: supabase, userId: user.id });
+    revalidatePath("/sport/programme");
+    return r;
+  });
 }
 
 export async function modifierSeancePersoAction(id: string, brut: unknown) {
   const { supabase, user } = await session();
-  const r = await executer("modifier_seance_perso", { ...ModeleSeanceEntree.parse(brut), id }, { db: supabase, userId: user.id });
-  revaliderSport();
-  return r;
+  return tenter(async () => {
+    const r = await executer("modifier_seance_perso", { ...ModeleSeanceEntree.parse(brut), id }, { db: supabase, userId: user.id });
+    revaliderSport();
+    return r;
+  });
 }
 
 export async function supprimerSeancePersoAction(id: string) {
   const { supabase, user } = await session();
-  const r = await executer("supprimer_seance_perso", { id }, { db: supabase, userId: user.id });
-  revaliderSport();
-  return r;
+  return tenter(async () => {
+    const r = await executer("supprimer_seance_perso", { id }, { db: supabase, userId: user.id });
+    revaliderSport();
+    return r;
+  });
 }
 
 export async function planifierSeancePersoAction(e: { modele_id: string; jour_semaine?: number; date?: string; a_partir_de?: string }) {
   const { supabase, user } = await session();
-  const r = await executer("planifier_seance_perso", e, { db: supabase, userId: user.id });
-  revaliderSport();
-  return r;
+  return tenter(async () => {
+    const r = await executer("planifier_seance_perso", e, { db: supabase, userId: user.id });
+    revaliderSport();
+    return r;
+  });
 }
 
 // ---------- Défis du programme ----------

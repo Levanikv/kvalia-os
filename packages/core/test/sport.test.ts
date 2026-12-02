@@ -939,3 +939,139 @@ describe("déplacer une séance : empêchement ou jour en plus, le programme sui
     await expect(deplacerSeance(db, USER, { seance_id: mardi.id, jour: "2026-11-09", si_occupe: "echanger" })).rejects.toThrow("déjà une séance");
   });
 });
+
+describe("garde-fous du programme (relecture ADR 0022)", () => {
+  const programme = async () => {
+    const db = base();
+    await installer(db, "2026-11-09", { jours: { 1: "Push", 3: "Pull", 5: "Legs" }, boxe: null });
+    return db;
+  };
+
+  it("renommer le programme ne touche à aucune séance : reports et identifiants conservés", async () => {
+    const db = await programme();
+    const mercredi = db.tables.seances.find((s: any) => s.jour === "2026-11-11");
+    await deplacerSeance(db, USER, { seance_id: mercredi.id, jour: "2026-11-12" });
+    const avant = db.tables.seances.map((s: any) => `${s.id}|${s.jour}`).sort();
+    const r = await executer("modifier_programme", { nom: "PPL", semaines: 12, seances: (await parametresSport(db, USER)).seances_perso }, ctx(db));
+    expect(r).toMatchObject({ nom: "PPL", nb_seances: 0, fin: "2027-01-31" });
+    expect(db.tables.programmes[0].nom).toBe("PPL");
+    expect(db.tables.seances.map((s: any) => `${s.id}|${s.jour}`).sort()).toEqual(avant);
+  });
+
+  it("la durée et la semaine type sont celles du programme, pas des réglages", async () => {
+    const db = await programme();
+    // Les réglages changent (profil repris, agent) : le programme ne doit pas raccourcir ni perdre sa semaine type.
+    await executer("regler_sport", { semaines: 4, seances_perso: [] } as never, ctx(db));
+    expect((await parametresSport(db, USER)).seances_perso).toHaveLength(3);
+    db.tables.profils[0].reglages.sport.seances_perso = [];
+    await planifierModeleSeance(db, USER, { modele_id: await creerSeance(db, "Upper A"), jour_semaine: 2 });
+    expect(db.tables.programmes[0].fin).toBe("2027-01-31");
+    expect(new Set(db.tables.seances.map((s: any) => jourSemaine(s.jour)))).toEqual(new Set([1, 2, 3, 5]));
+    expect((await executer("programme_actif", {}, ctx(db))).programme).toMatchObject({ semaines: 12, manuel: true });
+  });
+
+  it("un jour sans séance du programme, une séance posée une fois reste libre : annulable, et purgée si elle n'est pas faite", async () => {
+    const db = await programme();
+    const upper = await creerSeance(db, "Upper A");
+    const mardi = await planifierModeleSeance(db, USER, { modele_id: upper, date: "2026-11-10" });
+    expect(db.tables.seances.find((s: any) => s.id === mardi.seance_id).programme_id).toBeNull();
+    expect((await executer("annuler_seance", { seance_id: mardi.seance_id! }, ctx(db))).supprime).toBe(true);
+    await planifierModeleSeance(db, USER, { modele_id: upper, date: "2026-11-10" });
+    const finAvant = db.tables.programmes[0].fin;
+    vi.setSystemTime(new Date("2026-11-11T09:00:00Z"));
+    // Lundi (Push) est manquée et recalée ; la séance libre de mardi, elle, disparaît sans allonger le programme d'un créneau de plus.
+    const r = await recalerSeancesManquees(db, USER);
+    expect(r.recalees).toBe(1);
+    expect(db.tables.seances.find((s: any) => s.titre === "Upper A")).toBeUndefined();
+    expect(db.tables.programmes[0].fin >= finAvant).toBe(true);
+    // À la place d'une séance du programme, elle en fait partie.
+    const vendredi = await planifierModeleSeance(db, USER, { modele_id: upper, date: "2026-11-13" });
+    expect(db.tables.seances.find((s: any) => s.id === vendredi.seance_id).programme_id).toBe(db.tables.programmes[0].id);
+  });
+
+  it("une séance de la semaine type ne passe pas de la salle à la boxe ; hors programme, si", async () => {
+    const db = await programme();
+    const [push] = Object.values(await chargerModeles(db, USER));
+    await expect(modifierModeleSeance(db, USER, push.id, { nom: "Push", type: "boxe", exercices: [] })).rejects.toThrow(/semaine type/);
+    const libre = await creerSeance(db, "Upper A");
+    expect((await modifierModeleSeance(db, USER, libre, { nom: "Sac", type: "boxe", exercices: [] })).nom).toBe("Sac");
+  });
+
+  describe("programme généré par l'ancienne version (sans semaine type)", () => {
+    // Un Upper / Lower généré lun. mar. jeu. ven. : séances sans modèle, ancien `rythme`, plus une séance perso posée le samedi.
+    const herite = async () => {
+      const db = base({ profils: [{ id: USER, reglages: { sport: { poids_kg: 80, jours_salle: [1, 2, 4, 5], rythme: { salle: 4, boxe: 0 } } } }] });
+      const bras = await creerSeance(db, "Pull");
+      db.tables.profils[0].reglages.sport.seances_perso = [{ jour: 6, modele_id: bras }];
+      db.tables.programmes.push({
+        id: "prog-herite",
+        user_id: USER,
+        nom: "Prise de muscle — 12 semaines",
+        debut: "2026-11-09",
+        fin: "2027-01-31",
+        actif: true,
+        genere_par: "kvalia-core",
+        rythme: { salle: 4, boxe: 0, bloc_semaines: 4, objectif: "hypertrophie", methode: "double_progression" },
+      });
+      for (let s = 0; s < 12; s++)
+        for (const [j, titre] of [
+          [0, "Upper A"],
+          [1, "Lower A"],
+          [3, "Upper B"],
+          [4, "Lower B"],
+          [5, "Pull"],
+        ] as const)
+          db.tables.seances.push({
+            id: `se-${s}-${j}`,
+            user_id: USER,
+            programme_id: "prog-herite",
+            modele_id: j === 5 ? bras : null,
+            jour: new Date(Date.UTC(2026, 10, 9 + s * 7 + j)).toISOString().slice(0, 10),
+            type: "upper",
+            titre,
+            etat: "prevue",
+            semaine: s + 1,
+            bloc: Math.floor(s / 4) + 1,
+            focus: "hypertrophie",
+            created_at: "2026-11-08T10:00:00Z",
+          });
+      return { db, bras };
+    };
+
+    it("poser une séance « chaque semaine » est refusé, sans rien supprimer ; à une date, ça marche", async () => {
+      const { db, bras } = await herite();
+      await expect(planifierModeleSeance(db, USER, { modele_id: bras, jour_semaine: 3 })).rejects.toThrow(/ancienne version/);
+      expect(db.tables.seances).toHaveLength(60);
+      expect((await planifierModeleSeance(db, USER, { modele_id: bras, date: "2026-11-11" })).mode).toBe("une_fois");
+      expect(db.tables.seances).toHaveLength(61);
+      expect((await executer("programme_actif", {}, ctx(db))).programme).toMatchObject({ manuel: false, semaines: 12 });
+    });
+
+    it("le renommer ne touche à rien ; changer sa durée sans semaine type est refusé", async () => {
+      const { db } = await herite();
+      expect(await modifierProgramme(db, USER, { nom: "Mon ancien programme" })).toMatchObject({ nom: "Mon ancien programme", nb_seances: 0 });
+      await expect(modifierProgramme(db, USER, { semaines: 6 })).rejects.toThrow(/ancienne version/);
+      expect(db.tables.seances).toHaveLength(60);
+      expect(db.tables.programmes[0].fin).toBe("2027-01-31");
+    });
+
+    it("supprimer la séance perso du samedi n'enlève que ses samedis : les séances générées restent, le programme continue", async () => {
+      const { db, bras } = await herite();
+      await supprimerModeleSeance(db, USER, bras);
+      expect(db.tables.seances).toHaveLength(48);
+      expect(db.tables.seances.every((s: any) => s.modele_id === null)).toBe(true);
+      expect(db.tables.programmes[0].actif).toBe(true);
+      const p = await parametresSport(db, USER);
+      expect(p.seances_perso).toEqual([]);
+      expect(p.jours_salle).toEqual([1, 2, 4, 5]);
+    });
+
+    it("lui donner une semaine type le reprend à la main : ses séances générées à venir sont remplacées", async () => {
+      const { db, bras } = await herite();
+      const r = await modifierProgramme(db, USER, { seances: [{ jour: 1, modele_id: bras }] });
+      expect(r.nb_seances).toBe(12);
+      expect(db.tables.seances.every((s: any) => s.modele_id === bras && jourSemaine(s.jour) === 1)).toBe(true);
+      expect((await executer("programme_actif", {}, ctx(db))).programme).toMatchObject({ manuel: true, semaines: 12 });
+    });
+  });
+});

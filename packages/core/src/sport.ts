@@ -765,6 +765,11 @@ export async function creerModeleSeance(db: KvaliaClient, userId: string, brut: 
  */
 export async function modifierModeleSeance(db: KvaliaClient, userId: string, id: string, brut: ModeleSeanceEntree) {
   const e = validerModele(brut);
+  const avant = (await chargerModeles(db, userId, [id]))[id];
+  if (!avant) throw new Error("Séance perso introuvable.");
+  // Dans la semaine type, salle et boxe ne sont pas interchangeables (un jour porte au plus une de chaque).
+  if (estSalle(avant.type) !== estSalle(e.type) && (await parametresSport(db, userId)).seances_perso.some((x) => x.modele_id === id))
+    throw new Error("Cette séance est dans ta semaine type : retire-la du programme avant de la passer de la salle à la boxe (ou l'inverse).");
   const { error } = await db
     .from("modeles_seance")
     .update({ nom: e.nom, type: e.type, notes: e.notes ?? null, updated_at: new Date().toISOString() })
@@ -793,19 +798,49 @@ export async function modifierModeleSeance(db: KvaliaClient, userId: string, id:
 
 /**
  * Supprime une séance perso. Si elle était dans la semaine type du programme, elle en sort : ses séances à venir
- * non faites disparaissent, les autres jours ne bougent pas ; un programme qui n'a plus aucune séance s'arrête.
+ * pas commencées disparaissent, les autres séances ne bougent pas ; un programme créé à la main qui n'a plus
+ * aucune séance s'arrête. Le programme est mis à jour avant que la séance perso ne soit supprimée.
  */
 export async function supprimerModeleSeance(db: KvaliaClient, userId: string, id: string) {
   const params = await parametresSport(db, userId);
+  const prog = await programmeActif(db, userId);
   const restantes = params.seances_perso.filter((x) => x.modele_id !== id);
+  if (restantes.length !== params.seances_perso.length) {
+    if (prog && !restantes.length && !estHerite(prog)) await arreterProgramme(db, userId);
+    else {
+      if (prog) {
+        const { data: aVenir, error: errLu } = await db
+          .from("seances")
+          .select("id")
+          .eq("user_id", userId)
+          .eq("programme_id", prog.id)
+          .eq("modele_id", id)
+          .in("etat", ["prevue", "sautee"])
+          .gte("jour", aujourdhuiIso());
+        if (errLu) throw errLu;
+        for (const se of aVenir ?? []) await supprimerSeance(db, userId, se.id);
+      }
+      const modeles = await chargerModeles(
+        db,
+        userId,
+        restantes.map((x) => x.modele_id),
+      );
+      const cases = restantes.filter((x) => modeles[x.modele_id]);
+      // Programme hérité (généré) : ses jours de salle restent ceux de ses séances générées.
+      const suite = prog && estHerite(prog) ? { ...params, seances_perso: cases } : reglagesPour(params, cases, modeles, params.semaines, params.mode);
+      await enregistrerParametresSport(db, userId, suite);
+      if (prog && !estHerite(prog)) {
+        const { error: errProg } = await db
+          .from("programmes")
+          .update({ rythme: { ...((prog.rythme as Record<string, unknown>) ?? {}), seances: cases } })
+          .eq("id", prog.id)
+          .eq("user_id", userId);
+        if (errProg) throw errProg;
+      }
+    }
+  }
   const { error } = await db.from("modeles_seance").delete().eq("id", id).eq("user_id", userId);
   if (error) throw error;
-  if (restantes.length !== params.seances_perso.length) {
-    const prog = await programmeActif(db, userId);
-    if (!prog) await enregistrerParametresSport(db, userId, { ...params, seances_perso: restantes });
-    else if (restantes.length) await modifierProgramme(db, userId, { seances: restantes });
-    else await arreterProgramme(db, userId);
-  }
   return { id, supprime: true };
 }
 
@@ -836,7 +871,8 @@ async function remplacerExercicesSeance(db: KvaliaClient, userId: string, seance
  * Met une séance perso au planning :
  * - `jour_semaine` (0 = dim. … 6 = sam.) : chaque semaine du programme actif, à partir de `a_partir_de`
  *   (aujourd'hui par défaut) — elle entre dans la semaine type, à la place de la séance du même genre ce jour-là ;
- * - `date` : une seule fois ce jour-là (remplace la séance du même genre, non faite, prévue ce jour).
+ * - `date` : une seule fois ce jour-là (remplace la séance du même genre, non faite, prévue ce jour ; hors de la
+ *   place d'une séance du programme, elle reste hors programme).
  * « Même genre » : la boxe d'un côté, tout le reste (salle) de l'autre — un jour porte au plus une de chaque.
  */
 export async function planifierModeleSeance(
@@ -848,14 +884,19 @@ export async function planifierModeleSeance(
   if (!modele) throw new Error("Séance perso introuvable.");
   const params = await parametresSport(db, userId);
   if (e.jour_semaine !== undefined) {
+    const prog = await programmeActif(db, userId);
+    if (!prog) throw new Error("Pas de programme actif : crée-en un (creer_programme), ou pose la séance à une date.");
+    if (estHerite(prog))
+      throw new Error(
+        "Ton programme actuel a été généré par l'ancienne version : il n'a pas de semaine type à modifier. Crée ton programme avec tes séances (creer_programme), ou pose cette séance à une date.",
+      );
+    const actuelles = semaineDuProgramme(prog, params);
     const autres = await chargerModeles(
       db,
       userId,
-      params.seances_perso.map((x) => x.modele_id),
+      actuelles.map((x) => x.modele_id),
     );
-    const garde = params.seances_perso.filter(
-      (x) => x.jour !== e.jour_semaine || (autres[x.modele_id] && estSalle(autres[x.modele_id].type) !== estSalle(modele.type)),
-    );
+    const garde = actuelles.filter((x) => x.jour !== e.jour_semaine || (autres[x.modele_id] && estSalle(autres[x.modele_id].type) !== estSalle(modele.type)));
     const r = await modifierProgramme(db, userId, { seances: [...garde, { jour: e.jour_semaine, modele_id: e.modele_id }], a_partir_de: e.a_partir_de });
     return { mode: "chaque_semaine" as const, jour_semaine: e.jour_semaine, nb_seances: r.nb_seances, depuis: r.depuis };
   }
@@ -863,9 +904,12 @@ export async function planifierModeleSeance(
   if (e.date < aujourdhuiIso()) throw new Error("On ne planifie pas une séance dans le passé.");
   const { poids } = await poidsActuel(db, userId, params);
   const prog = await programmeActif(db, userId);
-  const dansProg = prog && e.date >= prog.debut && (!prog.fin || e.date <= prog.fin) ? prog : null;
-  const { data: existantes } = await db.from("seances").select("id, type, etat").eq("user_id", userId).eq("jour", e.date);
-  const aRemplacer = (existantes ?? []).filter((x) => estSalle(x.type) === estSalle(modele.type) && x.etat === "prevue").map((x) => x.id);
+  const { data: existantes } = await db.from("seances").select("id, type, etat, programme_id").eq("user_id", userId).eq("jour", e.date);
+  const remplacees = (existantes ?? []).filter((x) => estSalle(x.type) === estSalle(modele.type) && x.etat === "prevue");
+  const aRemplacer = remplacees.map((x) => x.id);
+  // Elle prend la place d'une séance du programme : elle en fait partie (elle se reporte, elle compte dans la file).
+  // Posée un jour sans séance du programme, elle reste libre : on peut l'annuler, et elle disparaît si elle n'est pas faite.
+  const dansProg = prog && remplacees.some((x) => x.programme_id === prog.id) ? prog : null;
   for (const id of aRemplacer) await supprimerSeance(db, userId, id);
   const inst = instancierModele(
     modele,
@@ -993,6 +1037,27 @@ async function programmeActif(db: KvaliaClient, userId: string) {
   return data;
 }
 
+/** Programme d'avant l'ADR 0022 (généré) : il n'a pas de semaine type enregistrée. */
+function estHerite(prog: { rythme: unknown }): boolean {
+  return !Array.isArray((prog.rythme as { seances?: unknown } | null)?.seances);
+}
+
+/** La semaine type d'un programme : celle enregistrée avec lui ; pour un programme hérité, les séances perso des réglages. */
+function semaineDuProgramme(prog: { rythme: unknown }, params: ParametresSport): SeanceSemaine[] {
+  if (estHerite(prog)) return params.seances_perso;
+  const lues = z.array(SeanceSemaine).safeParse((prog.rythme as { seances?: unknown }).seances);
+  return lues.success ? lues.data : params.seances_perso;
+}
+
+/** Nombre de semaines d'un programme : celui enregistré avec lui, sinon d'après ses dates. */
+function semainesDuProgramme(prog: { rythme: unknown; debut: string; fin: string | null }, params: ParametresSport): number {
+  const n = (prog.rythme as { semaines?: unknown } | null)?.semaines;
+  if (typeof n === "number" && n >= 1) return Math.min(52, Math.round(n));
+  if (!prog.fin) return params.semaines;
+  const jours = Math.round((new Date(`${prog.fin}T12:00:00Z`).getTime() - new Date(`${prog.debut}T12:00:00Z`).getTime()) / 86400000) + 1;
+  return Math.max(1, Math.min(52, Math.round(jours / 7)));
+}
+
 /**
  * Vérifie une semaine type : les séances perso existent, pas de doublon, et un jour porte au plus une séance de
  * salle et une de boxe. Rend les cases dans l'ordre de la semaine et les modèles chargés.
@@ -1017,13 +1082,19 @@ async function semaineType(db: KvaliaClient, userId: string, cases: SeanceSemain
 }
 
 /** Réglages alignés sur une semaine type : jours de salle et de boxe, rythme, nombre de semaines. */
-function reglagesPour(base: ParametresSport, cases: SeanceSemaine[], modeles: Record<string, ModeleSeance>, semaines: number): ParametresSport {
+function reglagesPour(
+  base: ParametresSport,
+  cases: SeanceSemaine[],
+  modeles: Record<string, ModeleSeance>,
+  semaines: number,
+  mode: ModeSport = "programme",
+): ParametresSport {
   const jours = (salle: boolean) => [...new Set(cases.filter((x) => estSalle(modeles[x.modele_id].type) === salle).map((x) => x.jour))].sort((a, b) => a - b);
   const jours_salle = jours(true);
   const jours_boxe = jours(false);
   return ParametresSport.parse({
     ...base,
-    mode: "programme",
+    mode,
     seances_perso: cases,
     jours_salle,
     jours_boxe,
@@ -1120,7 +1191,13 @@ export async function creerProgramme(db: KvaliaClient, userId: string, brut: Pro
     const { error: errMaj } = await db.from("programmes").update(patch).eq("id", a.id);
     if (errMaj) throw errMaj;
   }
-  const { data: faites } = await db.from("seances").select("jour, type").eq("user_id", userId).eq("etat", "faite").gte("jour", debut).lte("jour", fin);
+  const { data: faites } = await db
+    .from("seances")
+    .select("jour, type")
+    .eq("user_id", userId)
+    .in("etat", ["faite", "en_cours"])
+    .gte("jour", debut)
+    .lte("jour", fin);
   const dejaFait = new Set((faites ?? []).map((x) => `${x.jour}|${estSalle(x.type) ? "salle" : "boxe"}`));
 
   const { data: prog, error } = await db
@@ -1145,34 +1222,64 @@ export async function creerProgramme(db: KvaliaClient, userId: string, brut: Pro
 
 /**
  * Modifie le programme actif sans en créer un nouveau : nom, nombre de semaines (la fin suit), semaine type.
- * Les séances non démarrées à partir de `a_partir_de` (aujourd'hui par défaut, jamais avant) sont reposées ;
- * les séances faites ou en cours ne bougent pas.
+ * Les séances ne sont reposées que si la semaine type ou la durée changent vraiment : alors celles qui ne sont pas
+ * démarrées à partir de `a_partir_de` (aujourd'hui par défaut, jamais avant) sont reposées, faites et en cours ne
+ * bougent pas. Changer seulement le nom ne touche à aucune séance.
+ * Programme hérité (généré avant l'ADR 0022) : lui donner une semaine type remplace ses séances générées à venir.
  */
 export async function modifierProgramme(db: KvaliaClient, userId: string, brut: ModificationProgramme) {
   const m = ModificationProgramme.parse(brut);
   const prog = await programmeActif(db, userId);
   if (!prog) throw new Error("Pas de programme actif à modifier : crée-en un (creer_programme).");
   const base = await parametresSport(db, userId);
-  const demandees = m.seances ?? base.seances_perso;
-  if (!demandees.length) throw new Error("Ce programme n'a pas de semaine type : indique ses séances (seances), jour par jour.");
-  const { cases, modeles } = await semaineType(db, userId, demandees);
-  const params = reglagesPour(base, cases, modeles, m.semaines ?? base.semaines);
+  const herite = estHerite(prog);
+  const nom = m.nom ?? prog.nom;
+  const semainesAvant = semainesDuProgramme(prog, base);
+  const semaines = m.semaines ?? semainesAvant;
+  const casesAvant = herite ? null : semaineDuProgramme(prog, base);
   const auj = aujourdhuiIso();
   const depuis = m.a_partir_de && m.a_partir_de > auj ? m.a_partir_de : auj;
-  const fin = decalerJour(prog.debut, params.semaines * 7 - 1);
 
-  const { error: errSuppr } = await db.from("seances").delete().eq("programme_id", prog.id).in("etat", ["prevue", "sautee"]).gte("jour", depuis);
+  if (!m.seances && herite) {
+    if (m.semaines !== undefined && m.semaines !== semainesAvant)
+      throw new Error(
+        "Ce programme a été généré par l'ancienne version : pour changer sa durée, donne aussi sa semaine type (seances) — ses séances générées à venir seront remplacées par les tiennes.",
+      );
+    const { error } = await db.from("programmes").update({ nom }).eq("id", prog.id).eq("user_id", userId);
+    if (error) throw error;
+    return { programme_id: prog.id, nom, depuis, fin: prog.fin ?? decalerJour(prog.debut, semainesAvant * 7 - 1), nb_seances: 0 };
+  }
+  const demandees = m.seances ?? casesAvant ?? [];
+  if (!demandees.length) throw new Error("Ce programme n'a pas de semaine type : indique ses séances (seances), jour par jour.");
+  const { cases, modeles } = await semaineType(db, userId, demandees);
+  const memeSemaine = casesAvant !== null && JSON.stringify(cases) === JSON.stringify((await semaineType(db, userId, casesAvant)).cases);
+  if (memeSemaine && semaines === semainesAvant) {
+    // Rien ne change dans le planning : on ne touche pas aux séances (reports, remplacements, exercices reprogrammés).
+    const { error } = await db.from("programmes").update({ nom }).eq("id", prog.id).eq("user_id", userId);
+    if (error) throw error;
+    return { programme_id: prog.id, nom, depuis, fin: prog.fin ?? decalerJour(prog.debut, semaines * 7 - 1), nb_seances: 0 };
+  }
+
+  const params = reglagesPour(base, cases, modeles, semaines);
+  const fin = decalerJour(prog.debut, semaines * 7 - 1);
+  const { error: errSuppr } = await db
+    .from("seances")
+    .delete()
+    .eq("user_id", userId)
+    .eq("programme_id", prog.id)
+    .in("etat", ["prevue", "sautee"])
+    .gte("jour", depuis);
   if (errSuppr) throw errSuppr;
   const { data: restantes } = await db.from("seances").select("jour, type").eq("user_id", userId).gte("jour", depuis).in("etat", ["faite", "en_cours"]);
   const dejaFait = new Set((restantes ?? []).map((x) => `${x.jour}|${estSalle(x.type) ? "salle" : "boxe"}`));
   const r = await poserSeances(db, userId, { id: prog.id, debut: prog.debut }, params, modeles, depuis, dejaFait);
 
   await enregistrerParametresSport(db, userId, params);
-  const nom = m.nom ?? prog.nom;
   const { error: errProg } = await db
     .from("programmes")
-    .update({ nom, fin, rythme: { ...((prog.rythme as Record<string, unknown>) ?? {}), semaines: params.semaines, seances: cases } })
-    .eq("id", prog.id);
+    .update({ nom, fin, rythme: { ...((prog.rythme as Record<string, unknown>) ?? {}), semaines, seances: cases } })
+    .eq("id", prog.id)
+    .eq("user_id", userId);
   if (errProg) throw errProg;
   return { programme_id: prog.id, nom, depuis, fin, nb_seances: r.nb_seances };
 }
@@ -1182,24 +1289,24 @@ export async function programmeActifDetail(db: KvaliaClient, userId: string) {
   const prog = await programmeActif(db, userId);
   if (!prog) return null;
   const params = await parametresSport(db, userId);
+  const semaine = semaineDuProgramme(prog, params);
   const modeles = await chargerModeles(
     db,
     userId,
-    params.seances_perso.map((x) => x.modele_id),
+    semaine.map((x) => x.modele_id),
   );
   const { data: seances, error } = await db.from("seances").select("etat, jour").eq("user_id", userId).eq("programme_id", prog.id).limit(1000);
   if (error) throw error;
   const auj = aujourdhuiIso();
-  const rythme = (prog.rythme ?? {}) as { semaines?: number };
   return {
     id: prog.id,
     nom: prog.nom,
     debut: prog.debut,
     fin: prog.fin,
-    semaines: rythme.semaines ?? params.semaines,
-    semaine_type: params.seances_perso
-      .filter((x) => modeles[x.modele_id])
-      .map((x) => ({ ...x, nom: modeles[x.modele_id].nom, type: modeles[x.modele_id].type as string })),
+    semaines: semainesDuProgramme(prog, params),
+    /** Faux pour un programme généré par l'ancienne version : ses séances ne viennent pas d'une semaine type. */
+    manuel: !estHerite(prog),
+    semaine_type: semaine.filter((x) => modeles[x.modele_id]).map((x) => ({ ...x, nom: modeles[x.modele_id].nom, type: modeles[x.modele_id].type as string })),
     seances: {
       total: seances?.length ?? 0,
       faites: (seances ?? []).filter((x) => x.etat === "faite").length,

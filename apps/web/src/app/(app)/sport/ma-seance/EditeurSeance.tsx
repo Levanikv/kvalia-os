@@ -114,17 +114,17 @@ export function EditeurSeance({ refs, dates, programmeActif, modele, joursPlanif
     setErreur(null);
     const entree = { nom: nom.trim(), type, notes: notes.trim() || null, exercices: exos };
     start(async () => {
-      try {
-        if (modele) {
-          const r = await modifierSeancePersoAction(modele.id, entree);
-          setToast(r.seances_mises_a_jour ? `Enregistrée · ${r.seances_mises_a_jour} séances à venir mises à jour` : "Séance enregistrée");
+      if (modele) {
+        const r = await modifierSeancePersoAction(modele.id, entree);
+        if (!r.ok) setErreur(r.erreur);
+        else {
+          setToast(r.valeur.seances_mises_a_jour ? `Enregistrée · ${r.valeur.seances_mises_a_jour} séances à venir mises à jour` : "Séance enregistrée");
           router.refresh();
-        } else {
-          const r = await creerSeancePersoAction(entree);
-          router.replace(`/sport/ma-seance/${r.id}?cree=1`);
         }
-      } catch (e) {
-        setErreur(e instanceof Error ? e.message : "Enregistrement impossible.");
+      } else {
+        const r = await creerSeancePersoAction(entree);
+        if (!r.ok) setErreur(r.erreur);
+        else router.replace(`/sport/ma-seance/${r.valeur.id}?cree=1`);
       }
       setOccupe(false);
     });
@@ -135,19 +135,18 @@ export function EditeurSeance({ refs, dates, programmeActif, modele, joursPlanif
     setOccupe(true);
     setErreur(null);
     start(async () => {
-      try {
-        const r = await planifierSeancePersoAction(
-          mode === "semaine" ? { modele_id: modele.id, jour_semaine: jour, a_partir_de: depuis } : { modele_id: modele.id, date: laDate },
-        );
-        setPlanifier(false);
+      const r = await planifierSeancePersoAction(
+        mode === "semaine" ? { modele_id: modele.id, jour_semaine: jour, a_partir_de: depuis } : { modele_id: modele.id, date: laDate },
+      );
+      setPlanifier(false);
+      if (!r.ok) setErreur(r.erreur);
+      else {
         setToast(
-          r.mode === "chaque_semaine"
-            ? `Chaque ${NOMS_JOURS[jour]} · ${r.nb_seances ?? 0} séances reposées`
+          r.valeur.mode === "chaque_semaine"
+            ? `Chaque ${NOMS_JOURS[jour]} · ${r.valeur.nb_seances ?? 0} séances reposées`
             : `Ajoutée le ${new Date(laDate + "T12:00:00").toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" })}`,
         );
         router.refresh();
-      } catch (e) {
-        setErreur(e instanceof Error ? e.message : "Impossible de l’ajouter au programme.");
       }
       setOccupe(false);
     });
@@ -157,7 +156,12 @@ export function EditeurSeance({ refs, dates, programmeActif, modele, joursPlanif
     if (!modele) return;
     setOccupe(true);
     start(async () => {
-      await supprimerSeancePersoAction(modele.id);
+      const r = await supprimerSeancePersoAction(modele.id);
+      if (!r.ok) {
+        setSupprimer(false);
+        setOccupe(false);
+        return setErreur(r.erreur);
+      }
       router.push("/sport/programme?vue=seances");
       router.refresh();
     });
@@ -434,7 +438,7 @@ export function EditeurSeance({ refs, dates, programmeActif, modele, joursPlanif
               <p className="type-body-sm text-fg-secondary">Elle remplace la séance de salle prévue ce jour-là, s’il y en a une (pas si elle est faite).</p>
             </>
           )}
-          {!programmeActif && <p className="type-body-sm text-fg-tertiary">« Chaque semaine » demande un programme actif.</p>}
+          {!programmeActif && <p className="type-body-sm text-fg-tertiary">« Chaque semaine » demande un programme créé avec tes séances.</p>}
         </div>
       </BottomSheet>
 
@@ -443,7 +447,7 @@ export function EditeurSeance({ refs, dates, programmeActif, modele, joursPlanif
         <h2 className="type-title-lg">Supprimer « {modele?.nom} » ?</h2>
         <p className="mt-[var(--stack-xs)] type-body-md text-fg-secondary">
           {joursPlanifies.length
-            ? "Elle sort de ton programme : ses séances à venir disparaissent, les autres jours ne bougent pas. L’historique reste."
+            ? "Elle sort de ton programme : ses séances à venir disparaissent, les autres séances ne bougent pas. L’historique reste."
             : "Les séances déjà faites restent dans l’historique."}
         </p>
         <div className="mt-[var(--stack-lg)] flex gap-[var(--inline-md)]">

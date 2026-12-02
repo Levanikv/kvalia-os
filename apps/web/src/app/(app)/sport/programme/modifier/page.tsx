@@ -13,12 +13,12 @@ export default async function Page() {
   const { supabase, user } = await session();
   const d = await donneesProgramme(supabase, user.id);
   if (!d.prog) redirect("/sport/programme/nouveau");
-  const semaines = (d.prog.rythme as { semaines?: number } | null)?.semaines ?? d.params.semaines;
   return (
     <EditeurProgramme
       programme={{ nom: d.prog.nom, debut: d.prog.debut }}
       remplace={false}
-      initial={{ nom: d.prog.nom, semaines, seances: d.semaineType }}
+      herite={!d.prog.manuel}
+      initial={{ nom: d.prog.nom, semaines: d.prog.semaines, seances: d.semaineType }}
       modeles={d.modeles}
       aujourdhui={aujourdhui()}
     />

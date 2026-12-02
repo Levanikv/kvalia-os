@@ -180,7 +180,7 @@ export const tools = {
   regler_sport: {
     description:
       "Modifie un ou plusieurs réglages Sport (durée d'une séance, matériel, objectif, niveau, poids de secours, `mode` : « programme » ou « mes_seances »). Accepte aussi `profil` (réponses de l'onboarding : sexe, âge, taille, poids, objectifs, jours, durée, lieu, matériel, niveau, douleurs, choix nutrition, `morpho`…) — il est fusionné au profil existant ; si le choix nutrition est « ia » ou « saisie », la cible kcal et les protéines suivent. `onboarding` mémorise l'étape où reprendre. Ne touche ni aux séances ni au programme : pour ça, creer_seance_perso, creer_programme, modifier_programme.",
-    input: ParametresSport.partial(),
+    input: ParametresSport.omit({ seances_perso: true }).partial(),
     output: ParametresSport,
   },
 
@@ -411,7 +411,7 @@ export const tools = {
 
   planifier_seance_perso: {
     description:
-      "Met une séance personnalisée au planning : soit chaque semaine un jour donné (jour_semaine 0 = dimanche … 6 = samedi) à partir d'a_partir_de (aujourd'hui par défaut) dans le programme actif — elle entre dans la semaine type, à la place de la séance du même genre ce jour-là ; soit une seule fois à une date, avec ou sans programme (remplace la séance du même genre, non faite, prévue ce jour). Demander « chaque semaine ou une fois ? » si ce n'est pas dit.",
+      "Met une séance personnalisée au planning : soit chaque semaine un jour donné (jour_semaine 0 = dimanche … 6 = samedi) à partir d'a_partir_de (aujourd'hui par défaut) dans le programme actif — elle entre dans la semaine type, à la place de la séance du même genre ce jour-là ; soit une seule fois à une date, avec ou sans programme (remplace la séance du même genre, non faite, prévue ce jour ; un jour sans séance du programme, elle reste hors programme et peut s'annuler). Demander « chaque semaine ou une fois ? » si ce n'est pas dit.",
     input: z.object({
       modele_id: z.string().uuid(),
       jour_semaine: z.number().int().min(0).max(6).optional(),
@@ -455,6 +455,7 @@ export const tools = {
           debut: z.string(),
           fin: z.string().nullable(),
           semaines: z.number(),
+          manuel: z.boolean().describe("false : programme généré par l'ancienne version, sans semaine type — creer_programme pour repartir de ses séances"),
           semaine_type: z.array(SeanceSemaine.extend({ nom: z.string(), type: z.string() })),
           seances: z.object({ total: z.number(), faites: z.number(), a_venir: z.number() }),
         })
@@ -464,7 +465,7 @@ export const tools = {
 
   modifier_programme: {
     description:
-      "Modifie le programme actif sans en créer un nouveau : nom, nombre de semaines (la fin suit), semaine type (`seances`, en entier : elle remplace l'ancienne). Les séances non démarrées à partir d'a_partir_de (aujourd'hui par défaut, jamais avant) sont reposées ; faites et en cours ne bougent pas. Confirmer avant.",
+      "Modifie le programme actif sans en créer un nouveau : nom, nombre de semaines (la fin suit), semaine type (`seances`, en entier : elle remplace l'ancienne). Changer seulement le nom ne touche à aucune séance. Si la semaine type ou la durée changent, les séances non démarrées à partir d'a_partir_de (aujourd'hui par défaut, jamais avant) sont reposées — reports et remplacements d'exercices compris ; faites et en cours ne bougent pas. Sur un programme généré par l'ancienne version (programme_actif.manuel = false), donner `seances` remplace ses séances générées à venir : le dire avant. Confirmer avant.",
     input: ModificationProgramme,
     output: z.object({ programme_id: z.string().uuid(), nom: z.string(), depuis: z.string(), fin: z.string(), nb_seances: z.number() }),
   },

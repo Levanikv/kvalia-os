@@ -15,7 +15,8 @@ export default async function Page() {
     <EditeurProgramme
       programme={null}
       remplace={!!d.prog}
-      initial={{ nom: "", semaines: 8, seances: d.prog ? [] : d.semaineType }}
+      herite={false}
+      initial={{ nom: "", semaines: 8, seances: [] }}
       modeles={d.modeles}
       aujourdhui={aujourdhui()}
     />

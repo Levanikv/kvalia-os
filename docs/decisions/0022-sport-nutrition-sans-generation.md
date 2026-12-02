@@ -56,8 +56,15 @@ peut-être dans une version ultérieure, après essai.
 
 - Le noyau Sport perd environ la moitié de son code ; l'agent ne « propose » plus de programme : il exécute ce que
   l'utilisateur lui dicte. Les descriptions d'outils le disent (« ne rien inventer »).
-- Un programme généré avant cette décision continue de fonctionner (séances, report, charges) ; le modifier demande
-  de donner sa semaine type en séances perso, puisqu'il n'en a pas.
+- Un programme généré avant cette décision (« hérité » : pas de `rythme.seances`) continue de fonctionner (séances,
+  report, charges). Il se renomme sans rien toucher ; `planifier_seance_perso` « chaque semaine » y est refusé ;
+  supprimer une séance perso n'enlève que ses propres séances. Lui donner une semaine type (`modifier_programme`
+  avec `seances`) le reprend à la main : ses séances générées à venir sont alors remplacées — l'app le dit avant.
+- La semaine type et la durée d'un programme vivent dans `programmes.rythme` (`seances`, `semaines`) ; les réglages
+  (`seances_perso`, jours de salle) en sont le reflet et ne se règlent pas par `regler_sport`. `modifier_programme`
+  ne repose les séances que si la semaine type ou la durée changent : renommer ne perd ni reports ni remplacements.
+- Une séance posée une seule fois un jour sans séance du programme reste hors programme (annulable, purgée le
+  lendemain si elle n'est pas faite) ; à la place d'une séance du programme, elle en fait partie.
 - Migration `20261202120000_nutrition_base_perso.sql` : `recettes.favori`, `repas_enregistres`, `aliments_favoris`
   (RLS owner).
 - Les ADR 0007, 0011 et 0012 ne s'appliquent plus ; 0016 ne vaut plus que pour le classement des exercices ;
