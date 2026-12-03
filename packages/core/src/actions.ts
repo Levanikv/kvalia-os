@@ -61,6 +61,7 @@ import {
 } from "./nutrition";
 import { chercherAliments, creerAliment } from "./aliments";
 import { creerDefi, listerDefis, modifierDefi, noterDefi, supprimerDefi } from "./defis";
+import { creerComplement, listerComplements, modifierComplement, noterComplement, supprimerComplement } from "./complements";
 import { pilotageSasu, synchroniserTiime } from "./entreprise";
 import type { AuthTiime, ClientTiime, DefiConnexion } from "./tiime";
 
@@ -575,6 +576,27 @@ export async function executer<T extends ToolName>(nom: T, entree: ToolInput<T>,
 
     case "lister_favoris": {
       return (await listerFavoris(ctx.db, ctx.userId)) as ToolOutput<T>;
+    }
+
+    // ---------- Pilulier ----------
+    case "lister_complements": {
+      return (await listerComplements(ctx.db, ctx.userId, (entree as ToolInput<"lister_complements">).jour ?? aujourdhuiIso())) as ToolOutput<T>;
+    }
+
+    case "creer_complement": {
+      return (await creerComplement(ctx.db, ctx.userId, entree as ToolInput<"creer_complement">)) as ToolOutput<T>;
+    }
+
+    case "modifier_complement": {
+      return (await modifierComplement(ctx.db, ctx.userId, entree as ToolInput<"modifier_complement">)) as ToolOutput<T>;
+    }
+
+    case "noter_complement": {
+      return (await noterComplement(ctx.db, ctx.userId, entree as ToolInput<"noter_complement">)) as ToolOutput<T>;
+    }
+
+    case "supprimer_complement": {
+      return (await supprimerComplement(ctx.db, ctx.userId, (entree as ToolInput<"supprimer_complement">).id)) as ToolOutput<T>;
     }
 
     // ---------- Entreprise (Tiime, lecture seule) ----------

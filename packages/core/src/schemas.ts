@@ -121,6 +121,19 @@ export const VueJour = z.object({
   defis: z
     .array(z.object({ id: z.string().uuid(), nom: z.string(), mesure: z.string(), cible: z.number(), valeur: z.number(), atteint: z.boolean() }))
     .default([]),
+  /** Pilulier : les compléments à prendre ce jour-là, dans l'ordre de la journée. */
+  complements: z
+    .array(
+      z.object({
+        id: z.string().uuid(),
+        nom: z.string(),
+        dose: z.number().nullable(),
+        unite: z.string().nullable(),
+        moment: z.string(),
+        pris: z.boolean(),
+      }),
+    )
+    .default([]),
   repas: z.array(
     z.object({
       repas: z.string(),

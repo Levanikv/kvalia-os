@@ -27,3 +27,4 @@ Un agent qui veut faire autrement **lit l'ADR d'abord** et, s'il a une vraie rai
 | [0020](0020-sport-nutrition-selecteur-et-barres.md) | Sport & Nutrition : sélecteur dans l'en-tête, une barre par espace, « + » seulement là où il sert (précise 0008) | acceptée |
 | [0021](0021-sport-facon-de-s-entrainer.md)          | Sport : l'app s'adapte à la façon de s'entraîner — programme, à la carte, mes séances (précise 0002) | acceptée, révisée par 0022 |
 | [0022](0022-sport-nutrition-sans-generation.md)  | Sport & Nutrition : plus rien n'est généré — on crée ses séances, son programme, sa base de repas (remplace 0007, 0011, 0012) | acceptée |
+| [0023](0023-pilulier.md)                           | Pilulier : compléments et posologie cochés chaque jour ; repères de dose à la saisie, pas de conseil (précise 0022) | acceptée |

@@ -64,6 +64,7 @@ export const onglets: Record<ModuleKey, readonly Onglet[]> = {
   nutrition: [
     { href: "/nutrition", label: "Accueil", icon: "home" },
     { href: "/nutrition/recettes", label: "Recettes", icon: "menu_book" },
+    { href: "/nutrition/complements", label: "Pilulier", icon: "pill" },
   ],
   finances: [
     { href: "/finances", label: "Vue", icon: "donut_large" },

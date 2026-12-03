@@ -1,12 +1,13 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
-import { bilanJour, defiSemaine, executer, listerDefis, parametresSport, poidsActuel } from "@kvalia/core";
+import { bilanJour, defiSemaine, executer, listerComplements, listerDefis, parametresSport, poidsActuel } from "@kvalia/core";
 import { Icon } from "@/components/Icon";
 import { ModuleFrame } from "@/components/ModuleFrame";
 import { Tuile } from "@/components/Tuile";
 import { RealtimeRefresh } from "@/components/RealtimeRefresh";
 import { aujourdhui, session } from "@/lib/session";
+import { Pilulier } from "../nutrition/Pilulier";
 import { DefisDuJour } from "./Defis";
 import { enteteJour } from "./entete";
 import { HeroSeance, TicketLibre, TicketRepos } from "./HeroSeance";
@@ -36,13 +37,14 @@ export default async function Page({ searchParams }: Props) {
   // en était (outil recaler_programme). Sans séance manquée, c'est une seule lecture.
   await executer("recaler_programme", {}, { db: supabase, userId: user.id }).catch(() => null);
 
-  const [entete, seances, params, { data: semaine }, bilan, defis] = await Promise.all([
+  const [entete, seances, params, { data: semaine }, bilan, defis, complements] = await Promise.all([
     enteteJour(supabase, jour, auj, "/sport"),
     seancesPourJour(supabase, jour),
     parametresSport(supabase, user.id),
     supabase.from("seances").select("id, jour, type, etat, kcal, created_at").gte("jour", lundi).lte("jour", dimanche).order("created_at"),
     bilanJour(supabase, user.id, jour),
     listerDefis(supabase, user.id, jour),
+    listerComplements(supabase, user.id, jour),
   ]);
   const { programme, pos } = entete;
   // Première ouverture de Sport : ni programme, ni onboarding terminé ou passé → onboarding muscu.
@@ -112,7 +114,7 @@ export default async function Page({ searchParams }: Props) {
         ) : undefined
       }
     >
-      <RealtimeRefresh tables={["seances", "exercices_seance", "defis", "defis_suivi"]} />
+      <RealtimeRefresh tables={["seances", "exercices_seance", "defis", "defis_suivi", "complements", "complements_prises"]} />
       <Suspense>
         <ToastUrl />
       </Suspense>
@@ -232,7 +234,23 @@ export default async function Page({ searchParams }: Props) {
           />
         </section>
 
+        {/* La routine du jour, en plus de la séance : le pilulier (Nutrition) et les défis. Deux options — ce qui n'est pas en place se propose en une ligne. */}
+        <Pilulier key={`pilulier-${jour}`} complements={complements} jour={jour} modifiable={jour <= auj} />
         {defisDuJour.length > 0 && <DefisDuJour defis={defisDuJour} jour={jour} aujourdhui={auj} modifiable={jour <= auj} />}
+        {jour === auj && (complements.length === 0 || defis.length === 0) && (
+          <div className="flex flex-wrap gap-[var(--inline-sm)]" aria-label="Ajouter à ma routine">
+            {complements.length === 0 && (
+              <Link href="/nutrition/complements" className="kv-chip">
+                <Icon name="add" size={16} /> Pilulier
+              </Link>
+            )}
+            {defis.length === 0 && (
+              <Link href="/sport/programme#defis" className="kv-chip">
+                <Icon name="add" size={16} /> Défi
+              </Link>
+            )}
+          </div>
+        )}
 
         {sansProgrammePret && (
           <section className="flex flex-col gap-[var(--stack-sm)] rounded-[var(--radius-card)] border border-dashed border-line-strong p-[var(--inset-lg)]">

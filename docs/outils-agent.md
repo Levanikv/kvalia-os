@@ -3,7 +3,7 @@
 > Généré depuis `packages/core/src/tools.ts` par `pnpm doc:outils` — ne pas éditer à la main.
 > Chaque outil est exposé tel quel par `apps/agent` (serveur MCP) et appelé par l'app via `executer()` : même entrée, même sortie, même règle.
 
-59 outils. Ceux marqués **à confirmer** modifient beaucoup de données : l'agent demande avant.
+64 outils. Ceux marqués **à confirmer** modifient beaucoup de données : l'agent demande avant.
 
 ## `ajouter_produit`
 
@@ -57,7 +57,7 @@ Les événements de l'agenda pour un jour (aujourd'hui par défaut). Stub en pha
 
 ## `brief`
 
-Le condensé du jour : rendez-vous, séance, repas, tâches, habitudes, courses, dépenses de la semaine, alertes. Même données que la Home.
+Le condensé du jour : rendez-vous, séance, défis, compléments à prendre (pilulier), repas, tâches, habitudes, courses, dépenses de la semaine, alertes. Même données que la Home.
 
 **Entrée**
 - `jour` : string (date) (optionnel)
@@ -70,6 +70,7 @@ Le condensé du jour : rendez-vous, séance, repas, tâches, habitudes, courses,
 - `seance` : objet { id, type, titre, duree_min, etat, kcal, nb_exercices, nb_faits } | null
 - `seances` : liste de objet { id, type, titre, duree_min, etat, kcal, nb_exercices, nb_faits } — défaut `[]`
 - `defis` : liste de objet { id, nom, mesure, cible, valeur, atteint } — défaut `[]`
+- `complements` : liste de objet { id, nom, dose, unite, moment, pris } — défaut `[]`
 - `repas` : liste de objet { repas, recette_id, recette, portions, pris }
 - `courses` : objet { liste_id, articles, manques } | null
 - `depenses_semaine` : nombre
@@ -898,6 +899,90 @@ Tous les favoris Nutrition de l'utilisateur : aliments, recettes et repas enregi
 - `aliments` : liste de objet { id, nom, marque, source, kcal, prot, gluc, lip, fibres, portion_g, portion_nom, nutriscore, favori }
 - `recettes` : liste de objet { id, nom, repas, tags, temps_min, portions, kcal, prot, gluc, lip, fibres, favori, ingredients, etapes, utilisations }
 - `repas` : liste de objet { id, nom, repas, favori, kcal, prot, gluc, lip, elements }
+
+## `lister_complements`
+
+Le pilulier de l'utilisateur : ses compléments (vitamine D3, K2, créatine, magnésium…) avec leur posologie — dose, moment de la journée, jours de prise — et leur état pour un jour (aujourd'hui par défaut) : `du_jour` = à prendre ce jour-là, `pris`, `serie` = jours tenus d'affilée. Rangés du matin au coucher. « Qu'est-ce que je dois prendre aujourd'hui ? » → cet outil, ne citer que ceux `du_jour`.
+
+**Entrée**
+- `jour` : string (date) (optionnel) — YYYY-MM-DD (aujourd'hui par défaut)
+
+**Sortie**
+- liste de objet { id, nom, dose, unite, libelle_dose, moment, libelle_moment, jours_semaine, libelle_jours, note, actif, du_jour, pris, serie }
+
+## `creer_complement`
+
+Ajoute un complément au pilulier : nom, dose et unité par prise, moment (matin, midi, soir, coucher, avant_seance, apres_seance, libre), jours de prise (tous par défaut ; un seul jour = hebdomadaire), consigne libre. Si la dose ou le moment ne sont pas donnés et que le complément est courant (créatine, D3, K2, magnésium, oméga-3, zinc, whey, caféine…), le repère usuel est appliqué : le dire à l'utilisateur avec `repere`, en rappelant que c'est un repère d'étiquette, pas un avis médical, et qu'il peut le changer. Ne jamais inventer une dose pour un complément inconnu : la demander.
+
+**Entrée**
+- `nom` : string (trim) — Le complément : « Créatine », « Vitamine D3 », « Magnésium »…
+- `dose` : nombre | null (optionnel) — Quantité par prise (ex. 5, 2000, 1). Vide : le repère usuel s'il est connu.
+- `unite` : `g` · `mg` · `µg` · `UI` · `ml` · `gélule` · `comprimé` · `goutte` · `dose` | null (optionnel) — g, mg, µg, UI, ml, gélule, comprimé, goutte, dose
+- `moment` : `matin` · `midi` · `soir` · `coucher` · `avant_seance` · `apres_seance` · `libre` (optionnel) — matin, midi, soir, coucher, avant_seance, apres_seance, libre. Vide : le repère usuel, sinon libre.
+- `jours_semaine` : liste de entier (optionnel) — Jours de prise (0 = dimanche … 6 = samedi). Tous les jours par défaut ; un seul jour = une fois par semaine.
+- `note` : string (trim) | null (optionnel) — Consigne libre : « avec un repas », « dans le shaker »…
+
+**Sortie**
+- `id` : string (uuid)
+- `nom` : string
+- `dose` : nombre | null
+- `unite` : string | null
+- `libelle_dose` : string
+- `moment` : `matin` · `midi` · `soir` · `coucher` · `avant_seance` · `apres_seance` · `libre`
+- `libelle_jours` : string
+- `repere` : string | null — Fourchette usuelle et façon de le prendre, si le complément est connu
+
+## `modifier_complement`
+
+Modifie un complément (nom, dose, unité, moment, jours, consigne — seuls les champs donnés changent) ou le met en pause (actif=false) / le relance (actif=true). L'historique des prises ne bouge pas.
+
+**Entrée**
+- `nom` : string (trim) (optionnel) — Le complément : « Créatine », « Vitamine D3 », « Magnésium »…
+- `dose` : nombre | null (optionnel) (optionnel) — Quantité par prise (ex. 5, 2000, 1). Vide : le repère usuel s'il est connu.
+- `unite` : `g` · `mg` · `µg` · `UI` · `ml` · `gélule` · `comprimé` · `goutte` · `dose` | null (optionnel) (optionnel) — g, mg, µg, UI, ml, gélule, comprimé, goutte, dose
+- `moment` : `matin` · `midi` · `soir` · `coucher` · `avant_seance` · `apres_seance` · `libre` (optionnel) (optionnel) — matin, midi, soir, coucher, avant_seance, apres_seance, libre. Vide : le repère usuel, sinon libre.
+- `jours_semaine` : liste de entier (optionnel) (optionnel) — Jours de prise (0 = dimanche … 6 = samedi). Tous les jours par défaut ; un seul jour = une fois par semaine.
+- `note` : string (trim) | null (optionnel) (optionnel) — Consigne libre : « avec un repas », « dans le shaker »…
+- `id` : string (uuid)
+- `actif` : booléen (optionnel) — false = mettre en pause (il n'apparaît plus dans le pilulier, l'historique reste)
+
+**Sortie**
+- `id` : string (uuid)
+- `nom` : string
+- `dose` : nombre | null
+- `unite` : string | null
+- `libelle_dose` : string
+- `moment` : `matin` · `midi` · `soir` · `coucher` · `avant_seance` · `apres_seance` · `libre`
+- `libelle_jours` : string
+- `actif` : booléen
+
+## `noter_complement`
+
+Coche une prise pour un jour (aujourd'hui par défaut, jamais dans le futur) : un complément précis (`complement_id`), tous ceux d'un moment (« j'ai pris ceux du matin » → moment=matin) ou tous ceux du jour (tous=true). pris=false pour décocher. Appeler lister_complements d'abord pour trouver l'id.
+
+**Entrée**
+- `complement_id` : string (uuid) (optionnel) — Un complément précis (lister_complements)
+- `moment` : `matin` · `midi` · `soir` · `coucher` · `avant_seance` · `apres_seance` · `libre` (optionnel) — À la place : tous les compléments de ce moment-là
+- `tous` : booléen (optionnel) — À la place : tous les compléments du jour
+- `jour` : string (date) (optionnel) — Jour concerné (aujourd'hui par défaut, jamais dans le futur)
+- `pris` : booléen — défaut `true` — false pour décocher
+
+**Sortie**
+- `jour` : string
+- `notes` : liste de string — Compléments cochés ou décochés
+- `pris` : nombre
+- `total` : nombre
+
+## `supprimer_complement` — à confirmer
+
+Supprime un complément et l'historique de ses prises. Irréversible : pour simplement l'arrêter, préférer modifier_complement avec actif=false. Confirmer avant.
+
+**Entrée**
+- `id` : string (uuid)
+
+**Sortie**
+- `id` : string (uuid)
+- `supprime` : booléen
 
 ## `connecter_tiime`
 

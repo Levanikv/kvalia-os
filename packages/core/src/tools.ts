@@ -7,6 +7,7 @@ import { z } from "zod";
 import { Ligne, Priorite, Tache, VueJour } from "./schemas";
 import { DeplacementSeance, ModeleSeanceEntree, ModificationProgramme, ParametresSport, ProgrammeEntree, RechercheExercice, SeanceSemaine } from "./sport";
 import { DefiEntree, MesureDefi, ModificationDefi, NotationDefi } from "./defis";
+import { ComplementEntree, ModificationComplement, MomentPrise, NotationComplement } from "./complements";
 import { AlimentEntree, AlimentSortie } from "./aliments";
 import {
   EntreeFavori,
@@ -164,7 +165,8 @@ export const tools = {
   },
 
   brief: {
-    description: "Le condensé du jour : rendez-vous, séance, repas, tâches, habitudes, courses, dépenses de la semaine, alertes. Même données que la Home.",
+    description:
+      "Le condensé du jour : rendez-vous, séance, défis, compléments à prendre (pilulier), repas, tâches, habitudes, courses, dépenses de la semaine, alertes. Même données que la Home.",
     input: z.object({ jour: z.string().date().optional() }),
     output: VueJour,
   },
@@ -697,6 +699,77 @@ export const tools = {
     output: z.object({ aliments: z.array(AlimentSortie), recettes: z.array(RecetteSortie), repas: z.array(RepasEnregistreSortie) }),
   },
 
+  // ---------- Pilulier : compléments, posologie, prises du jour ----------
+  lister_complements: {
+    description:
+      "Le pilulier de l'utilisateur : ses compléments (vitamine D3, K2, créatine, magnésium…) avec leur posologie — dose, moment de la journée, jours de prise — et leur état pour un jour (aujourd'hui par défaut) : `du_jour` = à prendre ce jour-là, `pris`, `serie` = jours tenus d'affilée. Rangés du matin au coucher. « Qu'est-ce que je dois prendre aujourd'hui ? » → cet outil, ne citer que ceux `du_jour`.",
+    input: z.object({ jour: z.string().date().optional().describe("YYYY-MM-DD (aujourd'hui par défaut)") }),
+    output: z.array(
+      z.object({
+        id: z.string().uuid(),
+        nom: z.string(),
+        dose: z.number().nullable(),
+        unite: z.string().nullable(),
+        libelle_dose: z.string().describe("« 5 g », « 2 000 UI » ; vide sans dose"),
+        moment: MomentPrise,
+        libelle_moment: z.string(),
+        jours_semaine: z.array(z.number()),
+        libelle_jours: z.string(),
+        note: z.string().nullable(),
+        actif: z.boolean(),
+        du_jour: z.boolean(),
+        pris: z.boolean(),
+        serie: z.number(),
+      }),
+    ),
+  },
+
+  creer_complement: {
+    description:
+      "Ajoute un complément au pilulier : nom, dose et unité par prise, moment (matin, midi, soir, coucher, avant_seance, apres_seance, libre), jours de prise (tous par défaut ; un seul jour = hebdomadaire), consigne libre. Si la dose ou le moment ne sont pas donnés et que le complément est courant (créatine, D3, K2, magnésium, oméga-3, zinc, whey, caféine…), le repère usuel est appliqué : le dire à l'utilisateur avec `repere`, en rappelant que c'est un repère d'étiquette, pas un avis médical, et qu'il peut le changer. Ne jamais inventer une dose pour un complément inconnu : la demander.",
+    input: ComplementEntree,
+    output: z.object({
+      id: z.string().uuid(),
+      nom: z.string(),
+      dose: z.number().nullable(),
+      unite: z.string().nullable(),
+      libelle_dose: z.string(),
+      moment: MomentPrise,
+      libelle_jours: z.string(),
+      repere: z.string().nullable().describe("Fourchette usuelle et façon de le prendre, si le complément est connu"),
+    }),
+  },
+
+  modifier_complement: {
+    description:
+      "Modifie un complément (nom, dose, unité, moment, jours, consigne — seuls les champs donnés changent) ou le met en pause (actif=false) / le relance (actif=true). L'historique des prises ne bouge pas.",
+    input: ModificationComplement,
+    output: z.object({
+      id: z.string().uuid(),
+      nom: z.string(),
+      dose: z.number().nullable(),
+      unite: z.string().nullable(),
+      libelle_dose: z.string(),
+      moment: MomentPrise,
+      libelle_jours: z.string(),
+      actif: z.boolean(),
+    }),
+  },
+
+  noter_complement: {
+    description:
+      "Coche une prise pour un jour (aujourd'hui par défaut, jamais dans le futur) : un complément précis (`complement_id`), tous ceux d'un moment (« j'ai pris ceux du matin » → moment=matin) ou tous ceux du jour (tous=true). pris=false pour décocher. Appeler lister_complements d'abord pour trouver l'id.",
+    input: NotationComplement,
+    output: z.object({ jour: z.string(), notes: z.array(z.string()).describe("Compléments cochés ou décochés"), pris: z.number(), total: z.number() }),
+  },
+
+  supprimer_complement: {
+    description:
+      "Supprime un complément et l'historique de ses prises. Irréversible : pour simplement l'arrêter, préférer modifier_complement avec actif=false. Confirmer avant.",
+    input: z.object({ id: z.string().uuid() }),
+    output: z.object({ id: z.string().uuid(), supprime: z.boolean() }),
+  },
+
   // ---------- Entreprise (SASU) — Tiime en lecture seule, ADR 0010 ----------
   connecter_tiime: {
     description:
@@ -771,6 +844,7 @@ export const toolsAvecConfirmation: ReadonlySet<string> = new Set([
   "supprimer_recette",
   "supprimer_repas",
   "supprimer_defi",
+  "supprimer_complement",
   "reinitialiser_sport",
   // phase 1+ : "valider_courses", "envoyer_document", "creer_evenement"
 ]);

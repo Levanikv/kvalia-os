@@ -58,7 +58,7 @@ docs/           sitemap, architecture, conventions, runbook, glossaire, décisio
 
 ## Contexte produit (résumé)
 
-Modules : Home (vue Jour) · Quotidien (courses, tâches, habitudes) · Sport & Nutrition (rien n'est généré — ADR 0022 : on crée ses séances et son programme, une semaine type répétée N semaines ; séances à cocher, kcal → cible du jour ; journal des repas et base perso d'aliments, recettes, repas enregistrés, avec favoris) · Finances (perso) · Entreprise (SASU) · Documents · Objectifs · Réglages · Capture (parler à l'agent).
+Modules : Home (vue Jour) · Quotidien (courses, tâches, habitudes) · Sport & Nutrition (rien n'est généré — ADR 0022 : on crée ses séances et son programme, une semaine type répétée N semaines ; séances à cocher, kcal → cible du jour ; journal des repas et base perso d'aliments, recettes, repas enregistrés, avec favoris ; pilulier : compléments et posologie, cochés chaque jour — ADR 0023) · Finances (perso) · Entreprise (SASU) · Documents · Objectifs · Réglages · Capture (parler à l'agent).
 Pilotage : hub Notion « KVALIA OS — Projet » (roadmap, tâches Build, pages UX par module). FigJam : flux UX. Infra : Supabase `gspidvxtnmtgifnlgcsu` (eu-west-3), Railway projet `kvalia-os` (services `web`, `agent`, région EU), repo `Levanikv/kvalia-os`.
 
 Détails : `docs/architecture.md` · `docs/conventions.md` · `docs/runbook.md` · `docs/glossaire.md` · `docs/decisions/` · `docs/recettes/` · `docs/outils-agent.md`.

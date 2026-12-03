@@ -5,7 +5,7 @@ Source de vérité pour le routing de `apps/web`. Une mini-app = un module = un 
 ## Arborescence
 
 ```
-/                         Home — la journée (vue Jour, widgets)
+/                         Home — la journée (vue Jour, widgets) ; en tête, la routine du jour : pilulier et défis à cocher
 ├── /quotidien            Mini-app Quotidien (sous-onglets)
 │   ├── /quotidien/courses            Liste active par rayon · mode magasin (?mode=magasin)
 │   ├── /quotidien/courses/produits   Produits & stock maison
@@ -25,7 +25,7 @@ Source de vérité pour le routing de `apps/web`. Une mini-app = un module = un 
 │   │                                 d'un créneau ou échanger) et, un jour sans séance, « Faire <séance> » (la prochaine vient à
 │   │                                 aujourd'hui, les suivantes remontent d'un créneau) ; les séances manquées sont recalées à
 │   │                                 l'ouverture ; puis deux tuiles de chiffres (la semaine, l'énergie du jour → Nutrition),
-│   │                                 les défis du jour (« + 1 000 pas », cocher, feuille de saisie) et les records.
+│   │                                 la routine du jour — pilulier (gélules à cocher) et défis (« + 1 000 pas », cocher, feuille de saisie) ; ce qui n'est pas en place se propose en puce (« + Pilulier », « + Défi ») — et les records.
 │   │                                 Sans programme à suivre (mode mes séances) : ticket « On s'entraîne ? » → /sport/aujourdhui ;
 │   │                                 jour de repos d'un programme : lien « Ou lancer une de mes séances »
 │   │                                 Plusieurs séances par jour possibles (muscu + boxe) · ?jour=YYYY-MM-DD pour un autre jour
@@ -62,6 +62,7 @@ Source de vérité pour le routing de `apps/web`. Une mini-app = un module = un 
 │   └── /sport/historique             Séances faites par mois (kcal, durée, ressenti) — ouvert depuis Programme › Plan et les records
 ├── /nutrition            Mini-app Nutrition
 │   ├── /nutrition                    Accueil du jour (onglet Accueil) · ?jour=YYYY-MM-DD : même en-tête que Sport, puis le bilan
+│   │                                 (le pilulier du jour s'affiche entre le bilan et les repas quand il y a des compléments à prendre)
 │   │                                 en une carte (anneau : calories restantes, mangé découpé par macro ; mangées, brûlées ;
 │   │                                 trois jauges) et les repas en tuiles — celui du moment en tête, en grand (« Comme hier »
 │   │                                 en petit), les autres sur deux colonnes (illustration, calories, « + » → /nutrition/ajouter).
@@ -80,7 +81,10 @@ Source de vérité pour le routing de `apps/web`. Une mini-app = un module = un 
 │   │                                 ou macros d'une portion à la main, étapes
 │   ├── /nutrition/recettes/[id]      Fiche recette (macros par portion, ingrédients en grammes, étapes) ; étoile et « Modifier »
 │   │                                 en haut ; « Ajouter au journal » en barre fixe (repas, portions) · ?repas=&jour=
-│   └── /nutrition/recettes/[id]/modifier  Modifier la recette (mêmes champs) ou la supprimer
+│   ├── /nutrition/recettes/[id]/modifier  Modifier la recette (mêmes champs) ou la supprimer
+│   └── /nutrition/complements        Onglet Pilulier : le pilulier du jour (gélules à cocher, par moment, « Tout prendre »), puis « Ma posologie »
+│                                     (du matin au coucher) ; ajout / modification en feuille : nom → repère de dose et de moment pré-rempli,
+│                                     dose + unité, moment, jours, consigne, pause, suppression (ADR 0023)
 ├── /finances             Mini-app Finances — perso (BoursoBank)
 │   ├── /finances                     À catégoriser (swipe) + résumé du mois
 │   ├── /finances/transactions        Recherche, filtres, lien document
@@ -118,7 +122,7 @@ Source de vérité pour le routing de `apps/web`. Une mini-app = un module = un 
 > v1.2 (26 nov., ADR 0020) — Sport & Nutrition : sélecteur dans l'en-tête, une barre par espace, « + » seulement là où il sert.
 
 - **Menu « Applications »** (icône burger en haut à gauche, sur tous les écrans) : feuille qui monte du bas et liste les apps — Home · Quotidien · Sport & Nutrition · Finances · Entreprise · Documents · Objectifs · Réglages — avec une ligne de description chacune, l'app courante surlignée, et le bouton Capture en bas. Registre : `packages/ui/src/index.ts` (`menuApps`).
-- **Barre inférieure par application** (`onglets` dans le registre, composant `ModuleBar`) : les entrées principales de l'app courante, à un tap. Sport : **Accueil · Programme · Exos** ; Nutrition : **Accueil · Recettes**. Quotidien : Courses · Tâches · Habitudes. Finances : Vue · Transactions · Budgets · Comptes. Entreprise : Pilotage · Factures · Charges · Échéances · Simuler. Home : Aujourd'hui · Objectifs · Documents. Réglages : Réglages · Sport · Nutrition · Journal. L'onglet actif — qui s'ouvre et affiche son nom, les autres restent des icônes — = le préfixe d'URL le plus long qui correspond ; un onglet peut ranger d'autres préfixes (`aussi` : `/sport/historique` → Programme).
+- **Barre inférieure par application** (`onglets` dans le registre, composant `ModuleBar`) : les entrées principales de l'app courante, à un tap. Sport : **Accueil · Programme · Exos** ; Nutrition : **Accueil · Recettes · Pilulier**. Quotidien : Courses · Tâches · Habitudes. Finances : Vue · Transactions · Budgets · Comptes. Entreprise : Pilotage · Factures · Charges · Échéances · Simuler. Home : Aujourd'hui · Objectifs · Documents. Réglages : Réglages · Sport · Nutrition · Journal. L'onglet actif — qui s'ouvre et affiche son nom, les autres restent des icônes — = le préfixe d'URL le plus long qui correspond ; un onglet peut ranger d'autres préfixes (`aussi` : `/sport/historique` → Programme).
 - **Sport & Nutrition** : une seule application, deux espaces (préfixes `/sport` et `/nutrition`), chacun avec son accent, son identité et **sa barre**. On passe de l'un à l'autre par le **sélecteur de l'en-tête** (`BasculeEspace`, entre le menu et l'avatar, sur les écrans principaux) ; `?jour=YYYY-MM-DD` est conservé. Sous l'en-tête, les deux accueils ont **le même titre** (`sport/entete.tsx`) : surtitre « Aujourd'hui · Semaine n / N », la date en grand, bouton « Auj. » quand on s'est déplacé, et la **bande de jours** partagée (scrollable, le jour sélectionné centré, un point par séance).
 - **Une vue à la fois** : quand un écran porte plusieurs choses, un **segmented control** (`Segments`) les sépare — Programme : Semaine · Plan · Mes séances (`?vue=`) ; Ajouter à un repas : Favoris · Aliments · Recettes · Repas.
 - **Filtres** (même grammaire partout — exercices, recettes) : la recherche (`ChampRecherche`), **une seule** rangée de puces pour le filtre principal (`Puces`), et le reste dans la feuille « Filtres » (`BoutonFiltres` : pastille = nombre d'actifs ; chaque filtre actif se retire d'un tap sous la rangée).

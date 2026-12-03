@@ -1,18 +1,19 @@
-import { derniersRepas, journalDuJour, parcoursRepas, repasDuMoment } from "@kvalia/core";
+import { derniersRepas, journalDuJour, listerComplements, parcoursRepas, repasDuMoment } from "@kvalia/core";
 import { ModuleFrame } from "@/components/ModuleFrame";
 import { RealtimeRefresh } from "@/components/RealtimeRefresh";
 import { aujourdhui, session } from "@/lib/session";
 import { enteteJour } from "../sport/entete";
 import { jourDepuis } from "../sport/lib";
 import { Bilan } from "./Bilan";
+import { Pilulier } from "./Pilulier";
 import { RepasDuJour } from "./Repas";
 
 type Props = { searchParams: Promise<{ jour?: string }> };
 
 /**
- * Nutrition — accueil du jour (même en-tête que Sport : sélecteur, date, bande de jours). Deux blocs, pas plus :
- * le bilan (`Bilan` : ce qu'il reste, mangées, brûlées, macros) et les repas en tuiles (`RepasDuJour` : celui du
- * moment en tête, les autres sur deux colonnes). Rien n'est proposé ni conseillé : on note ce qu'on mange. Les
+ * Nutrition — accueil du jour (même en-tête que Sport : sélecteur, date, bande de jours). Le bilan (`Bilan` : ce
+ * qu'il reste, mangées, brûlées, macros), le pilulier du jour s'il y a des compléments à prendre (`Pilulier`), et
+ * les repas en tuiles (`RepasDuJour` : celui du moment en tête, les autres sur deux colonnes). Rien n'est proposé ni conseillé : on note ce qu'on mange. Les
  * recettes sont dans la barre du bas ; le « + » de la barre déploie la photo, le scan et l'ajout à un repas.
  */
 export default async function Page({ searchParams }: Props) {
@@ -22,10 +23,11 @@ export default async function Page({ searchParams }: Props) {
   const jour = jourDepuis(sp.jour, auj);
   const moment = repasDuMoment();
   const estAujourdhui = jour === auj;
-  const [j, entete, precedents] = await Promise.all([
+  const [j, entete, precedents, complements] = await Promise.all([
     journalDuJour(supabase, user.id, jour),
     enteteJour(supabase, jour, auj, "/nutrition"),
     derniersRepas(supabase, user.id, jour),
+    listerComplements(supabase, user.id, jour),
   ]);
 
   const parcours = parcoursRepas(j, estAujourdhui ? moment : null);
@@ -49,9 +51,10 @@ export default async function Page({ searchParams }: Props) {
       barre={entete.barre}
       jour={estAujourdhui ? undefined : jour}
     >
-      <RealtimeRefresh tables={["seances", "journal_repas"]} />
+      <RealtimeRefresh tables={["seances", "journal_repas", "complements", "complements_prises"]} />
       <div className="cascade flex flex-col gap-[var(--stack-xl)]">
         <Bilan cible={j.cible} brule={j.brule} consomme={j.consomme} reste={j.reste} macros={macros} />
+        <Pilulier key={`pilulier-${jour}`} complements={complements} jour={jour} modifiable={jour <= auj} />
         <RepasDuJour key={jour} jour={jour} aujourdhui={auj} modifiable={jour <= auj} repas={cartes} />
       </div>
     </ModuleFrame>

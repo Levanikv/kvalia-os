@@ -9,6 +9,8 @@ Tout ce qui est une **règle** vit ici. L'app (`apps/web`) et l'agent (`apps/age
 - `src/sport.ts` — réglages (`ParametresSport`), bibliothèque (`chercherExercices`, `CLASSIQUES`, `nomUsuel`), « Mes séances » (`creerModeleSeance`, `planifierModeleSeance`, `enregistrerSeanceFavorite`), programme = semaine type de ses séances (`creerProgramme`, `modifierProgramme`, `arreterProgramme`), suivi (`cocherExercice`, `terminerSeance`), charges (`noterCharge`, `historiqueCharge`, `dernieresCharges`), remplacement (`equivalents`, `remplacerExercice`), report (`deplacerSeance`, `recalerSeancesManquees`), kcal (`kcalPour`, `poidsActuel`), libellés FR (`LIBELLES`). Rien n'est généré (ADR 0022).
 - `src/nutrition.ts` — `ParametresNutrition`, `bilanJour` (base + kcal sport → cible), journal (`ajouterAuJournal`, `journalDuJour`, `repeterRepas`), recettes (`creerRecette`…), repas enregistrés (`creerRepasEnregistre`, `noterRepasEnregistre`), favoris (`marquerFavori`, `listerFavoris`).
 - `src/aliments.ts` — base d'aliments (`chercherAliments`, `creerAliment`, favoris).
+- `src/complements.ts` — pilulier : posologie (`creerComplement`…), repères de dose et de moment (`REPERES_COMPLEMENTS`, `repereComplement`), pilulier du jour (`listerComplements`, `pilulierDuJour`, `noterComplement`) — ADR 0023.
+- `src/defis.ts` — défis du programme (`listerDefis`, `noterDefi`…).
 - `src/schemas.ts` — schémas partagés (VueJour, Ligne, Tache…).
 - `src/supabase.ts` — `KvaliaClient`, `createServiceClient`.
 - `src/database.types.ts` — **généré** (`pnpm db:types`), ne pas éditer.

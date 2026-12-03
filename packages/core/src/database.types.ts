@@ -221,6 +221,80 @@ export type Database = {
           },
         ]
       }
+      complements: {
+        Row: {
+          actif: boolean
+          created_at: string
+          dose: number | null
+          id: string
+          jours_semaine: number[]
+          moment: string
+          nom: string
+          note: string | null
+          unite: string | null
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          actif?: boolean
+          created_at?: string
+          dose?: number | null
+          id?: string
+          jours_semaine?: number[]
+          moment?: string
+          nom: string
+          note?: string | null
+          unite?: string | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          actif?: boolean
+          created_at?: string
+          dose?: number | null
+          id?: string
+          jours_semaine?: number[]
+          moment?: string
+          nom?: string
+          note?: string | null
+          unite?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      complements_prises: {
+        Row: {
+          complement_id: string
+          created_at: string
+          id: string
+          jour: string
+          user_id: string
+        }
+        Insert: {
+          complement_id: string
+          created_at?: string
+          id?: string
+          jour: string
+          user_id: string
+        }
+        Update: {
+          complement_id?: string
+          created_at?: string
+          id?: string
+          jour?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "complements_prises_complement_id_fkey"
+            columns: ["complement_id"]
+            isOneToOne: false
+            referencedRelation: "complements"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       comptes: {
         Row: {
           actif: boolean

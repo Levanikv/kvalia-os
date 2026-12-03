@@ -1,15 +1,26 @@
-import type { VueJour } from "@kvalia/core";
+import { listerComplements, listerDefis, type VueJour } from "@kvalia/core";
 import { Carte } from "@/components/Carte";
 import { Icon } from "@/components/Icon";
 import { ModuleFrame } from "@/components/ModuleFrame";
 import { RealtimeRefresh } from "@/components/RealtimeRefresh";
 import { aujourdhui, session } from "@/lib/session";
+import { Pilulier } from "./nutrition/Pilulier";
+import { DefisDuJour } from "./sport/Defis";
 
-/** Home v0 : la vue Jour (fonction SQL vue_jour) en widgets. Ordre fixe ; le réordonnancement arrive en phase 1. */
+/**
+ * Home v0 : la vue Jour (fonction SQL vue_jour) en widgets. Ordre fixe ; le réordonnancement arrive en phase 1.
+ * En tête, la routine du jour — ce qui se coche d'un geste : le pilulier (compléments à prendre) et les défis.
+ * Chacun est une option : rien ne s'affiche tant qu'il n'y a ni complément ni défi ce jour-là.
+ */
 export default async function Home() {
-  const { supabase } = await session();
+  const { supabase, user } = await session();
   const jour = aujourdhui();
-  const { data, error } = await supabase.rpc("vue_jour", { p_jour: jour });
+  const [{ data, error }, complements, defis] = await Promise.all([
+    supabase.rpc("vue_jour", { p_jour: jour }),
+    listerComplements(supabase, user.id, jour).catch(() => []),
+    listerDefis(supabase, user.id, jour).catch(() => []),
+  ]);
+  const defisDuJour = defis.filter((d) => d.du_jour);
   const vue = (error ? null : (data as unknown as VueJour)) ?? null;
   // `seances` arrive avec la migration vue_jour_seances ; repli sur `seance` si la fonction n'est pas encore à jour.
   const seances = vue?.seances?.length ? vue.seances : vue?.seance ? [vue.seance] : [];
@@ -20,7 +31,17 @@ export default async function Home() {
 
   return (
     <ModuleFrame module="home" titre="Aujourd’hui" sousTitre={date.charAt(0).toUpperCase() + date.slice(1)}>
-      <RealtimeRefresh tables={["lignes", "taches", "habitudes_log", "seances", "exercices_seance"]} />
+      <RealtimeRefresh tables={["lignes", "taches", "habitudes_log", "seances", "exercices_seance", "complements", "complements_prises", "defis_suivi"]} />
+      {(complements.some((c) => c.du_jour) || defisDuJour.length > 0) && (
+        <div className="flex flex-col gap-[var(--stack-lg)] pb-[var(--stack-lg)] pt-2">
+          <Pilulier complements={complements} jour={jour} modifiable />
+          {defisDuJour.length > 0 && (
+            <div data-module="sport">
+              <DefisDuJour defis={defisDuJour} jour={jour} aujourdhui={jour} modifiable />
+            </div>
+          )}
+        </div>
+      )}
       <div className="grid gap-3 pt-2 lg:grid-cols-2">
         <Carte titre="Aujourd’hui" icone="today" href="/quotidien/taches" module="home">
           {vue && (vue.evenements.length > 0 || tachesDues.length > 0) ? (

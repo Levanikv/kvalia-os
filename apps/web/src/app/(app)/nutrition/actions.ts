@@ -1,6 +1,18 @@
 "use server";
 import { revalidatePath } from "next/cache";
-import { AlimentEntree, EntreeJournal, executer, ModificationRecette, RecetteEntree, Repas, SortiePhotoRepas, type ElementEstime } from "@kvalia/core";
+import {
+  AlimentEntree,
+  ComplementEntree,
+  EntreeJournal,
+  executer,
+  ModificationComplement,
+  ModificationRecette,
+  NotationComplement,
+  RecetteEntree,
+  Repas,
+  SortiePhotoRepas,
+  type ElementEstime,
+} from "@kvalia/core";
 import { analyseurClaude } from "@kvalia/vision";
 import { session } from "@/lib/session";
 
@@ -166,6 +178,51 @@ export async function noterRepasAction(repas_id: string, jour: string, repas: st
   return tenter(async () => {
     const r = await executer("noter_repas", { repas_id, jour, repas: Repas.parse(repas) }, { db: supabase, userId: user.id });
     revalider();
+    return r;
+  });
+}
+
+// ---------- Pilulier : compléments, posologie, prises du jour ----------
+
+function revaliderPilulier() {
+  revalidatePath("/nutrition", "layout");
+  revalidatePath("/sport");
+  revalidatePath("/");
+}
+
+/** Coche ou décoche une prise : un complément, tout un moment, ou tout le jour (outil noter_complement). */
+export async function noterComplementAction(brut: unknown) {
+  const { supabase, user } = await session();
+  return tenter(async () => {
+    const r = await executer("noter_complement", NotationComplement.parse(brut), { db: supabase, userId: user.id });
+    revaliderPilulier();
+    return r;
+  });
+}
+
+export async function creerComplementAction(brut: unknown) {
+  const { supabase, user } = await session();
+  return tenter(async () => {
+    const r = await executer("creer_complement", ComplementEntree.parse(brut), { db: supabase, userId: user.id });
+    revaliderPilulier();
+    return r;
+  });
+}
+
+export async function modifierComplementAction(brut: unknown) {
+  const { supabase, user } = await session();
+  return tenter(async () => {
+    const r = await executer("modifier_complement", ModificationComplement.parse(brut), { db: supabase, userId: user.id });
+    revaliderPilulier();
+    return r;
+  });
+}
+
+export async function supprimerComplementAction(id: string) {
+  const { supabase, user } = await session();
+  return tenter(async () => {
+    const r = await executer("supprimer_complement", { id }, { db: supabase, userId: user.id });
+    revaliderPilulier();
     return r;
   });
 }
