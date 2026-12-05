@@ -24,7 +24,8 @@ type Props = { searchParams: Promise<{ repas?: string; jour?: string }> };
  * « Ajouter à un repas » (plein écran, ouvert par le « + » d'un repas ou celui de la barre) : on choisit le repas,
  * puis d'où vient ce qu'on mange — **Favoris** (ses aliments, recettes et repas à l'étoile), **Aliments** (recherche,
  * scan, photo, saisie rapide, récents, création d'un aliment), **Recettes** (les siennes) ou **Repas** (ses repas
- * enregistrés, notés d'un geste). Rien n'est proposé par l'app. Un jour futur est ramené à aujourd'hui.
+ * enregistrés, notés d'un geste). Une seule recherche couvre les quatre. Noter ne quitte pas l'écran : on enchaîne,
+ * puis « Terminé » (barre fixe) ramène au journal. Rien n'est proposé par l'app. Un jour futur est ramené à aujourd'hui.
  */
 export default async function Page({ searchParams }: Props) {
   const { supabase, user } = await session();
@@ -57,6 +58,13 @@ export default async function Page({ searchParams }: Props) {
         </Link>
       }
       action={<span className="w-10" aria-hidden />}
+      pied={
+        <Link href={retour} className="kv-btn kv-btn-primary kv-btn-xl kv-btn-block">
+          <span className="kv-btn-label">
+            {dejaNote?.kcal ? `Terminé · ${dejaNote.kcal.toLocaleString("fr-FR")} kcal à ${LIBELLES_REPAS[repas].toLowerCase()}` : "Terminé"}
+          </span>
+        </Link>
+      }
     >
       <div className="flex flex-col gap-[var(--stack-lg)]">
         <ChoixRepas repas={repas} liens={REPAS.map((r) => ({ repas: r, href: lienAjout(r, jour, auj), label: LIBELLES_REPAS[r] }))} />
@@ -64,7 +72,6 @@ export default async function Page({ searchParams }: Props) {
         <AjouterRepas
           key={repas}
           jour={jour}
-          retour={retour}
           repas={repas}
           libelle={LIBELLES_REPAS[repas]}
           dejaKcal={dejaNote?.kcal ?? 0}

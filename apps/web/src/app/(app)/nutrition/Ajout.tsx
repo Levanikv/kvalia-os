@@ -1,15 +1,17 @@
 "use client";
-import { usePathname, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
 import { LIBELLES_REPAS, REPAS, type AlimentSortie, type Repas } from "@kvalia/core";
 import { EVENEMENT_AJOUT, type DemandeAjout } from "@/components/AjoutRapide";
 import { BottomSheet } from "@/components/BottomSheet";
+import { ChampRecherche } from "@/components/ChampRecherche";
 import { Icon } from "@/components/Icon";
 import { Toast } from "@/components/Toast";
 import { ajouterAuJournalAction, ajouterElementsAction, chercherAlimentAction } from "./actions";
 import { CreerAliment } from "./CreerAliment";
 import { Etoile } from "./Etoile";
 import { Photo } from "./Photo";
+import { Quantite, quantiteInitiale, titreAliment } from "./Quantite";
 import { Scanner } from "./Scanner";
 
 /**
@@ -48,8 +50,6 @@ type Props = { aujourdhui: string; repasDuMoment: Repas; recents: AlimentSortie[
 type Demande = { jour: string; mode?: Mode; aliment?: AlimentSortie; creer?: boolean };
 
 export function FournisseurAjout({ aujourdhui, repasDuMoment, recents, children }: Props) {
-  const router = useRouter();
-  const pathname = usePathname();
   const [demande, setDemande] = useState<Demande | null>(null);
   const [ouvert, setOuvert] = useState(false);
   const [repas, setRepas] = useState<Repas>(repasDuMoment);
@@ -105,11 +105,10 @@ export function FournisseurAjout({ aujourdhui, repasDuMoment, recents, children 
           creerDabord={!!demande.creer}
           photoDabord={photo}
           onFermer={() => setOuvert(false)}
-          onAjoute={(message) => {
-            setOuvert(false);
+          onAjoute={(message, fermer) => {
+            // Ajout en série : on ne quitte ni la page ni, quand on cherchait, la feuille — on enchaîne sur le suivant.
+            if (fermer) setOuvert(false);
             setToast(message);
-            // Depuis la page d'ajout, c'est fini : retour au journal du jour, où la ligne vient d'apparaître.
-            if (pathname.startsWith("/nutrition/ajouter")) router.push(demande.jour === aujourdhui ? "/nutrition" : `/nutrition?jour=${demande.jour}`);
           }}
         />
       )}
@@ -141,14 +140,15 @@ function FeuilleAjout({
   creerDabord: boolean;
   photoDabord: File | null;
   onFermer: () => void;
-  onAjoute: (message: string) => void;
+  /** `fermer` : la feuille a fini son travail (aliment choisi d'avance, photo) ; sinon elle reste sur la recherche. */
+  onAjoute: (message: string, fermer: boolean) => void;
 }) {
   const router = useRouter();
   const [q, setQ] = useState("");
   const [resultats, setResultats] = useState<AlimentSortie[] | null>(null);
   const [etat, setEtat] = useState<"repos" | "base" | "marques" | "hors_ligne">("repos");
   const [choisi, setChoisi] = useState<AlimentSortie | null>(alimentDabord);
-  const [grammes, setGrammes] = useState(alimentDabord?.portion_g ?? 100);
+  const [quantite, setQuantite] = useState(alimentDabord ? quantiteInitiale(alimentDabord) : 100);
   const [libre, setLibre] = useState(libreDabord);
   const [scan, setScan] = useState<"non" | "camera" | "recherche">(scanDabord ? "camera" : "non");
   const [photo, setPhoto] = useState<File | null>(photoDabord);
@@ -181,7 +181,7 @@ function FeuilleAjout({
 
   const choisir = (a: AlimentSortie) => {
     setChoisi(a);
-    setGrammes(a.portion_g ?? 100);
+    setQuantite(quantiteInitiale(a));
     setErreur(null);
   };
   /** Code lu par la caméra : la fiche du produit (base, sinon Open Food Facts), puis directement la quantité. */
@@ -205,14 +205,20 @@ function FeuilleAjout({
       const r = await ajouterAuJournalAction({ jour, repas, ...entree });
       if (!r.ok) return setErreur(r.erreur);
       router.refresh();
-      onAjoute(`${nom} ajouté · ${nf(r.valeur.kcal)} kcal`);
+      // Venu d'une recherche : on y retourne pour ajouter le suivant ; sinon la feuille se ferme.
+      const enSerie = !alimentDabord && !libreDabord && !scanDabord;
+      if (enSerie) {
+        setChoisi(null);
+        setLibre(false);
+      }
+      onAjoute(`${nom} ajouté · ${nf(r.valeur.kcal)} kcal`, !enSerie);
     });
 
   const actif = q.trim().length >= 2;
   const trouves = actif ? resultats : null;
   const etatAffiche = actif ? etat : "repos";
   const liste = trouves ?? (actif ? [] : recents);
-  const f = grammes / 100;
+  const f = quantite / 100;
 
   return (
     <BottomSheet
@@ -229,8 +235,8 @@ function FeuilleAjout({
             </button>
             <button
               type="button"
-              disabled={occupe || grammes <= 0}
-              onClick={() => ajouter({ aliment_id: choisi.id, quantite_g: grammes }, choisi.nom)}
+              disabled={occupe || quantite <= 0}
+              onClick={() => ajouter({ aliment_id: choisi.id, quantite_g: quantite }, titreAliment(choisi).titre)}
               className="kv-btn kv-btn-primary kv-btn-lg flex-[1.8]"
             >
               <span className="kv-btn-label">{occupe ? "…" : `Ajouter · ${nf(Math.round(choisi.kcal * f))} kcal`}</span>
@@ -270,12 +276,12 @@ function FeuilleAjout({
                 const r = await ajouterElementsAction(jour, repas, elements);
                 if (!r.ok) return setErreur(r.erreur);
                 router.refresh();
-                onAjoute(`${plat} ajouté · ${nf(r.valeur.kcal)} kcal`);
+                onAjoute(`${plat} ajouté · ${nf(r.valeur.kcal)} kcal`, true);
               })
             }
           />
         ) : choisi ? (
-          <Quantite aliment={choisi} grammes={grammes} setGrammes={setGrammes} />
+          <Quantite key={choisi.id} aliment={choisi} quantite={quantite} setQuantite={setQuantite} />
         ) : scan === "camera" ? (
           <Scanner onCode={surCode} onAnnuler={() => setScan("non")} />
         ) : scan === "recherche" ? (
@@ -289,22 +295,12 @@ function FeuilleAjout({
           <SaisieLibre occupe={occupe} onRetour={() => setLibre(false)} onAjouter={(e) => ajouter(e, String(e.libelle))} />
         ) : (
           <>
-            <label className="kv-field-box">
-              <Icon name="search" size={20} className="text-icon-tertiary" />
-              <input
-                value={q}
-                onChange={(e) => setQ(e.target.value)}
-                placeholder="Skyr, riz basmati, code-barres…"
-                className="kv-field-input"
-                autoFocus={!scanDabord && !photoDabord && !alimentDabord}
-                enterKeyHint="search"
-                aria-label="Chercher un aliment"
-              />
-              {q ? (
-                <button type="button" onClick={() => setQ("")} aria-label="Effacer" className="text-icon-tertiary">
-                  <Icon name="close" size={18} />
-                </button>
-              ) : (
+            <ChampRecherche
+              valeur={q}
+              onChange={setQ}
+              placeholder="Banane, skyr, pain de mie…"
+              label="Chercher un aliment"
+              apres={
                 <>
                   <button
                     type="button"
@@ -313,11 +309,11 @@ function FeuilleAjout({
                       setScan("camera");
                     }}
                     aria-label="Scanner un code-barres"
-                    className="text-icon-primary"
+                    className="kv-iconbtn shrink-0 border border-line-default"
                   >
                     <Icon name="barcode_scanner" size={22} />
                   </button>
-                  <label className="cursor-pointer text-icon-primary" aria-label="Prendre le repas en photo">
+                  <label className="kv-iconbtn shrink-0 cursor-pointer border border-line-default" aria-label="Prendre le repas en photo">
                     <Icon name="photo_camera" size={22} />
                     <input
                       type="file"
@@ -335,8 +331,8 @@ function FeuilleAjout({
                     />
                   </label>
                 </>
-              )}
-            </label>
+              }
+            />
 
             <div className="flex items-center justify-between px-[var(--inline-xs)]">
               <span className="kv-overline">
@@ -344,7 +340,7 @@ function FeuilleAjout({
                   ? `${trouves.length} résultat${trouves.length > 1 ? "s" : ""}`
                   : recents.length && !actif
                     ? "Récents"
-                    : "3 000 aliments · produits de marque"}
+                    : "Aliments courants et produits de marque"}
               </span>
               <span className="kv-mono" aria-live="polite">
                 {etatAffiche === "base"
@@ -367,14 +363,16 @@ function FeuilleAjout({
                       className="tap flex min-w-0 flex-1 items-center gap-[var(--inline-lg)] py-[var(--inset-xs)] pl-[var(--inset-md)] pr-[var(--inset-xs)] text-left"
                     >
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate type-title-sm">{a.nom}</span>
-                        <span className="block truncate kv-mono">
-                          {[a.marque, `P ${nf(a.prot)} · G ${nf(a.gluc)} · L ${nf(a.lip)}`].filter(Boolean).join(" · ")}
+                        <span className="block truncate type-title-sm">{titreAliment(a).titre}</span>
+                        <span className="block truncate type-body-sm text-fg-secondary">
+                          {[titreAliment(a).precision, a.portions[0] ? `${a.portions[0].nom} = ${nf(a.portions[0].quantite)} ${a.unite}` : null]
+                            .filter(Boolean)
+                            .join(" · ") || "Aliment générique"}
                         </span>
                       </span>
                       <span className="shrink-0 text-right">
                         <span className="block type-label-lg tabular-nums">{nf(a.kcal)}</span>
-                        <span className="block kv-mono">kcal / 100 g</span>
+                        <span className="block kv-mono">kcal / 100 {a.unite}</span>
                       </span>
                     </button>
                     <Etoile key={`${a.id}-${a.favori}`} genre="aliment" id={a.id} favori={a.favori} nom={a.nom} />
@@ -414,75 +412,6 @@ function FeuilleAjout({
         />
       )}
     </BottomSheet>
-  );
-}
-
-/** Quantité d'un aliment : grammes, raccourcis (portion usuelle, 50 à 250 g) et macros qui suivent. */
-function Quantite({ aliment: a, grammes, setGrammes }: { aliment: AlimentSortie; grammes: number; setGrammes: (g: number) => void }) {
-  const f = grammes / 100;
-  const raccourcis = [...new Set([a.portion_g, 50, 100, 150, 200, 250].filter((x): x is number => !!x))].slice(0, 6);
-  return (
-    <div className="flex flex-col gap-[var(--stack-lg)]">
-      <div>
-        <p className="type-title-lg">{a.nom}</p>
-        <p className="kv-mono">
-          {[a.marque, `${nf(a.kcal)} kcal pour 100 g`, a.source === "ciqual" ? "table CIQUAL" : a.source === "off" ? "Open Food Facts" : null]
-            .filter(Boolean)
-            .join(" · ")}
-        </p>
-      </div>
-      <div className="flex items-center justify-between rounded-[var(--radius-input)] bg-surface-container-sunken p-[var(--inset-xs)]">
-        <button type="button" onClick={() => setGrammes(Math.max(5, grammes - 10))} className="kv-iconbtn bg-surface-container-default" aria-label="Moins 10 g">
-          <Icon name="remove" size={20} />
-        </button>
-        <span className="flex items-baseline gap-[var(--inline-xs)]">
-          <input
-            type="number"
-            inputMode="decimal"
-            min={1}
-            value={grammes}
-            onChange={(e) => setGrammes(Math.max(0, Math.min(5000, Number(e.target.value) || 0)))}
-            onFocus={(e) => e.target.select()}
-            style={{ width: `${Math.max(2, String(grammes).length) + 0.5}ch` }}
-            className="bg-transparent text-right type-display-md tabular-nums outline-none"
-            aria-label="Quantité en grammes"
-          />
-          <span className="type-title-md text-fg-secondary">g</span>
-        </span>
-        <button type="button" onClick={() => setGrammes(grammes + 10)} className="kv-iconbtn bg-surface-container-default" aria-label="Plus 10 g">
-          <Icon name="add" size={20} />
-        </button>
-      </div>
-      <div className="flex flex-wrap gap-[var(--inline-sm)]">
-        {raccourcis.map((g) => (
-          <button
-            key={g}
-            type="button"
-            aria-pressed={grammes === g}
-            onClick={() => setGrammes(g)}
-            className={`kv-chip tabular-nums ${grammes === g ? "is-on" : ""}`}
-          >
-            {g === a.portion_g ? `1 portion · ${nf(g)} g` : `${nf(g)} g`}
-          </button>
-        ))}
-      </div>
-      <dl className="grid grid-cols-4 gap-[var(--inline-sm)]">
-        {[
-          ["Calories", Math.round(a.kcal * f), "kcal"],
-          ["Protéines", Math.round(a.prot * f * 10) / 10, "g"],
-          ["Glucides", Math.round(a.gluc * f * 10) / 10, "g"],
-          ["Lipides", Math.round(a.lip * f * 10) / 10, "g"],
-        ].map(([k, v, u]) => (
-          <div key={String(k)} className="kv-stat">
-            <dt className="kv-overline">{k}</dt>
-            <dd className="kv-stat-row">
-              <span className="type-title-md tabular-nums">{nf(Number(v))}</span>
-              <span className="kv-mono">{u}</span>
-            </dd>
-          </div>
-        ))}
-      </dl>
-    </div>
   );
 }
 

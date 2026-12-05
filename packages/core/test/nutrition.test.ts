@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { chercherAliments, codeBarresDepuisScan, creerAliment, depuisOpenFoodFacts, normaliser } from "../src/aliments";
+import { chercherAliments, codeBarresDepuisScan, creerAliment, depuisOpenFoodFacts, normaliser, portionsAliment, uniteAliment } from "../src/aliments";
 import {
   ajouterAuJournal,
   cibleMacros,
@@ -69,7 +69,7 @@ const base = (plus: Record<string, any[]> = {}) =>
 
 describe("aliments", () => {
   it("normalise : minuscules, sans accents ni ponctuation", () => {
-    expect(normaliser("Pâtes à l'Œuf, crues")).toBe("pates a l uf crues");
+    expect(normaliser("Pâtes à l'Œuf, crues")).toBe("pates a l oeuf crues");
     expect(normaliser("  Skyr   NATURE 0% ")).toBe("skyr nature 0");
   });
 
@@ -108,6 +108,53 @@ describe("aliments", () => {
     expect((await chercherAliments(db, "3017620422003", { fetch })).aliments[0]).toMatchObject({ id: "off:3017620422003", kcal: 400 });
     await chercherAliments(db, "3017620422003", { fetch });
     expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("classement : l'aliment lui-même avant ses dérivés, la forme de base d'abord ; « œuf » se cherche comme « oeuf »", async () => {
+    const db = base({
+      aliments: [
+        ...aliments(),
+        { id: "ciqual:2366", source: "ciqual", nom: "Nectar de banane", nom_recherche: "nectar de banane", kcal: 57, prot: 0.3, gluc: 13, lip: 0.1 },
+        { id: "ciqual:13089", source: "ciqual", nom: "Banane, pulpe, sèche", nom_recherche: "banane pulpe seche", kcal: 365, prot: 3, gluc: 80, lip: 1 },
+        { id: "off:1", source: "off", nom: "Banane", marque: "Bio", nom_recherche: "banane bio", kcal: 89, prot: 1, gluc: 20, lip: 0.3 },
+        { id: "ciqual:22000", source: "ciqual", nom: "Oeuf, cru", nom_recherche: "oeuf cru", kcal: 140, prot: 12.7, gluc: 0.3, lip: 9.8 },
+      ],
+    });
+    expect((await chercherAliments(db, "banane")).aliments.map((a) => a.id)).toEqual(["ciqual:13005", "ciqual:13089", "off:1", "ciqual:2366"]);
+    expect((await chercherAliments(db, "œuf")).aliments[0]).toMatchObject({ id: "ciqual:22000", portions: [{ nom: "1 œuf", quantite: 55 }], unite: "g" });
+  });
+
+  it("unité et portions : liquides en ml, portions d'usage, portion déclarée par le produit", () => {
+    expect(uniteAliment({ nom: "Lait demi-écrémé, UHT", sous_groupe: "laits" })).toBe("ml");
+    expect(uniteAliment({ nom: "Lait en poudre, entier", sous_groupe: "laits" })).toBe("g");
+    expect(uniteAliment({ nom: "Jus d'orange, à base de concentré" })).toBe("ml");
+    expect(uniteAliment({ nom: "Orange", portion_nom: "33 cl" })).toBe("ml");
+    expect(uniteAliment({ nom: "Banane, pulpe, crue" })).toBe("g");
+    expect(portionsAliment({ nom: "Banane, pulpe, crue" })).toEqual([{ nom: "1 banane", quantite: 120 }]);
+    expect(portionsAliment({ nom: "Banane, pulpe, sèche" })).toEqual([]);
+    expect(portionsAliment({ nom: "Oeuf, blanc (blanc d'oeuf), cru" })).toEqual([{ nom: "1 blanc", quantite: 33 }]);
+    expect(portionsAliment({ nom: "Pain de mie, courant" })).toEqual([{ nom: "1 tranche", quantite: 28 }]);
+    expect(portionsAliment({ nom: "Lait demi-écrémé, UHT", sous_groupe: "laits" })).toEqual([
+      { nom: "1 verre", quantite: 200 },
+      { nom: "1 bol", quantite: 300 },
+    ]);
+    // Le produit déclare sa portion : elle passe devant celle d'usage.
+    expect(portionsAliment({ nom: "Pain de mie", portion_g: 39.3, portion_nom: "39.3 g (1 tranche)" })).toEqual([
+      { nom: "1 tranche", quantite: 39.3 },
+      { nom: "1 tranche", quantite: 28 },
+    ]);
+    expect(portionsAliment({ nom: "Poulet, viande, crue" })).toEqual([]);
+  });
+
+  it("Open Food Facts, nouveau moteur : marques en liste, conditionnement repris quand la portion manque", () => {
+    const l = depuisOpenFoodFacts({
+      code: "3",
+      product_name: "Orange",
+      brands: ["xx:Sans marque", "xx:Joker"],
+      quantity: "33 cl",
+      nutriments: { "energy-kcal_100g": 45 },
+    });
+    expect(l).toMatchObject({ id: "off:3", marque: "Joker", portion_nom: "33 cl", portion_g: null });
   });
 
   it("scan : codes EAN / UPC et QR codes GS1 → code à chercher ; le reste est ignoré", () => {

@@ -24,15 +24,22 @@ export const AlimentSortie = z.object({
   portion_nom: z.string().nullable(),
   nutriscore: z.string().nullable(),
   favori: z.boolean().default(false).describe("Dans les favoris de l'utilisateur"),
+  unite: z.enum(["g", "ml"]).default("g").describe("Unité de la quantité : ml pour un liquide (les valeurs « pour 100 g » valent alors pour 100 ml)"),
+  portions: z
+    .array(z.object({ nom: z.string(), quantite: z.number() }))
+    .default([])
+    .describe("Portions usuelles (« 1 œuf » = 55, « 1 tranche » = 30, « 1 verre » = 200), en g ou en ml selon `unite`"),
 });
 export type AlimentSortie = z.infer<typeof AlimentSortie>;
 
-const COLONNES = "id, nom, marque, source, kcal, prot, gluc, lip, fibres, portion_g, portion_nom, nutriscore, nom_recherche";
+const COLONNES = "id, nom, marque, source, kcal, prot, gluc, lip, fibres, portion_g, portion_nom, nutriscore, nom_recherche, groupe, sous_groupe";
 
 /** Minuscules, sans accents ni ponctuation : la forme stockée dans `aliments.nom_recherche`. */
 export function normaliser(texte: string): string {
   return texte
     .toLowerCase()
+    .replace(/œ/g, "oe")
+    .replace(/æ/g, "ae")
     .normalize("NFD")
     .replace(/[̀-ͯ]/g, "")
     .replace(/[^a-z0-9 ]/g, " ")
@@ -43,14 +50,19 @@ export function normaliser(texte: string): string {
 type FetchLike = (url: string, init?: { signal?: AbortSignal; headers?: Record<string, string> }) => Promise<{ ok: boolean; json: () => Promise<unknown> }>;
 
 const OFF = "https://world.openfoodfacts.org";
-const CHAMPS_OFF = "code,product_name_fr,product_name,brands,nutriments,serving_quantity,serving_size,nutriscore_grade";
+/** Moteur de recherche d'Open Food Facts (Search-a-licious) : l'ancien `cgi/search.pl` ne répond plus (ADR 0024). */
+const OFF_RECHERCHE = "https://search.openfoodfacts.org/search";
+const CHAMPS_OFF = "code,product_name_fr,product_name,brands,nutriments,serving_quantity,serving_size,quantity,nutriscore_grade,unique_scans_n";
 const ENTETES = { "User-Agent": "kvalia-os/1.0 (application personnelle)" };
 
 type ProduitOff = {
   code?: string;
   product_name_fr?: string;
   product_name?: string;
-  brands?: string;
+  /** Texte (« Yoplait, Autre ») sur la fiche produit, liste (« xx:Yoplait ») dans le moteur de recherche. */
+  brands?: string | string[];
+  quantity?: string;
+  unique_scans_n?: number;
   nutriments?: Record<string, unknown>;
   serving_quantity?: unknown;
   serving_size?: string;
@@ -75,7 +87,10 @@ export function depuisOpenFoodFacts(p: ProduitOff): TablesInsert<"aliments"> | n
     return x === null ? null : Math.round(x * 10) / 10;
   };
   const portion = nombre(p.serving_quantity);
-  const marque = (p.brands ?? "").split(",")[0]?.trim() || null;
+  const marques = Array.isArray(p.brands) ? p.brands : (p.brands ?? "").split(",");
+  const marque = marques.map((m) => m.replace(/^[a-z]{2}:/, "").trim()).find((m) => m && !/^sans marque$/i.test(m)) ?? null;
+  // Sans portion déclarée, le conditionnement (« 33 cl », « 4 x 125 g ») dit au moins si c'est un liquide et la taille d'une unité.
+  const conditionnement = p.serving_size ?? p.quantity ?? null;
   return {
     id: `off:${p.code}`,
     source: "off",
@@ -91,7 +106,7 @@ export function depuisOpenFoodFacts(p: ProduitOff): TablesInsert<"aliments"> | n
     sel: arrondi(n.salt_100g),
     satures: arrondi(n["saturated-fat_100g"]),
     portion_g: portion && portion > 0 && portion < 2000 ? portion : null,
-    portion_nom: p.serving_size?.slice(0, 60) ?? null,
+    portion_nom: conditionnement?.slice(0, 60) ?? null,
     code_barres: p.code,
     nutriscore: p.nutriscore_grade && /^[a-e]$/.test(p.nutriscore_grade) ? p.nutriscore_grade : null,
   };
@@ -116,11 +131,195 @@ const variantesCode = (code: string) => [...new Set([code, code.length < 13 && c
 async function interrogerOff(url: string, fetchImpl: FetchLike): Promise<ProduitOff[]> {
   const rep = await fetchImpl(url, { signal: AbortSignal.timeout(7000), headers: ENTETES });
   if (!rep.ok) return [];
-  const corps = (await rep.json()) as { products?: ProduitOff[]; product?: ProduitOff };
-  return corps.products ?? (corps.product ? [corps.product] : []);
+  const corps = (await rep.json()) as { products?: ProduitOff[]; hits?: ProduitOff[]; product?: ProduitOff };
+  return corps.hits ?? corps.products ?? (corps.product ? [corps.product] : []);
+}
+
+type PourPortions = { nom: string; groupe?: string | null; sous_groupe?: string | null; portion_g?: number | null; portion_nom?: string | null };
+
+const LIQUIDE_NOM =
+  /^(lait|jus|nectar|eau|boisson|soda|limonade|cola|sirop|the|cafe|infusion|tisane|biere|vin|cidre|champagne|smoothie|soupe|bouillon|veloute|potage|huile|vinaigre|creme liquide|kefir|lait de|boisson vegetale)\b/;
+const LIQUIDE_SOUS_GROUPE = /^(boissons sans alcool|boisson alcoolisees|eaux|laits|huiles)/;
+
+/** Un liquide se mesure en ml : d'après le conditionnement d'un produit (« 33 cl »), le sous-groupe CIQUAL ou le nom. */
+export function uniteAliment(a: PourPortions): "g" | "ml" {
+  const n = normaliser(a.nom);
+  if (/\b(poudre|seche?|deshydrate|granules?|sachet)\b/.test(n)) return "g";
+  if (a.portion_nom && /\d\s*(ml|cl|l)\b/i.test(a.portion_nom) && !/\d\s*k?g\b/i.test(a.portion_nom)) return "ml";
+  if (a.sous_groupe && LIQUIDE_SOUS_GROUPE.test(normaliser(a.sous_groupe))) return "ml";
+  return LIQUIDE_NOM.test(n) ? "ml" : "g";
+}
+
+/**
+ * Portions usuelles par aliment (noms normalisés) : la première règle qui correspond gagne, donc les cas précis
+ * d'abord. Poids moyens d'usage courant (une banane épluchée, une tranche de pain de mie, un œuf moyen…).
+ */
+const PORTIONS_USUELLES: Array<[RegExp, Array<[string, number]>]> = [
+  [/^oeuf de caille/, [["1 œuf de caille", 10]]],
+  [/^oeufs?\b.*\bblanc\b/, [["1 blanc", 33]]],
+  [/^oeufs?\b.*\bjaune\b/, [["1 jaune", 17]]],
+  [/^(oeuf|oeufs)\b/, [["1 œuf", 55]]],
+  [/^blanc d oeuf/, [["1 blanc", 33]]],
+  [/^jaune d oeuf/, [["1 jaune", 17]]],
+  [/^banane plantain/, [["1 banane plantain", 180]]],
+  [/^bananes?\b/, [["1 banane", 120]]],
+  [/^pomme de terre|^patate/, [["1 pomme de terre", 150]]],
+  [/^pommes?\b/, [["1 pomme", 150]]],
+  [/^(clementine|mandarine)/, [["1 clémentine", 70]]],
+  [/^oranges?\b/, [["1 orange", 150]]],
+  [/^kiwis?\b/, [["1 kiwi", 90]]],
+  [/^poires?\b/, [["1 poire", 160]]],
+  [/^(peche|nectarine|brugnon)/, [["1 fruit", 150]]],
+  [/^abricots?\b/, [["1 abricot", 45]]],
+  [/^(fraise|framboise|myrtille|cerise|raisin)/, [["1 poignée", 100]]],
+  [/^avocat/, [["½ avocat", 80]]],
+  [/^(datte|pruneau|figue seche)/, [["1 fruit", 10]]],
+  [/^tomate cerise/, [["5 tomates cerises", 60]]],
+  [/^tomates?\b/, [["1 tomate", 120]]],
+  [/^carottes?\b/, [["1 carotte", 100]]],
+  [/^concombre/, [["½ concombre", 150]]],
+  [/^pain de mie/, [["1 tranche", 28]]],
+  [
+    /^(pain|baguette)\b/,
+    [
+      ["1 tranche", 30],
+      ["¼ de baguette", 60],
+    ],
+  ],
+  [/^biscotte/, [["1 biscotte", 10]]],
+  [/^(galette de riz|galette de mais)/, [["1 galette", 8]]],
+  [/^wrap|^tortilla/, [["1 galette", 60]]],
+  [/^croissant/, [["1 croissant", 60]]],
+  [/^pain au chocolat/, [["1 pain au chocolat", 65]]],
+  [/^skyr/, [["1 pot", 150]]],
+  [/^(yaourt|yogourt|fromage blanc|petit suisse|faisselle)/, [["1 pot", 125]]],
+  [/^(camembert|brie|emmental|comte|gruyere|chevre|roquefort|mozzarella|feta|fromage)\b/, [["1 portion", 30]]],
+  [/^beurre de (cacahuete|arachide|amande)|^puree d (amande|arachide)/, [["1 c. à soupe", 15]]],
+  [/^(beurre|margarine)\b/, [["1 noisette", 10]]],
+  [
+    /^(miel|confiture|pate a tartiner)/,
+    [
+      ["1 c. à café", 10],
+      ["1 c. à soupe", 20],
+    ],
+  ],
+  [
+    /^sucre\b/,
+    [
+      ["1 morceau", 5],
+      ["1 c. à café", 5],
+    ],
+  ],
+  [/^(flocon|muesli|granola|cereales)/, [["1 bol", 40]]],
+  [
+    /^(riz|pates?|semoule|quinoa|boulgour|ble)\b.*\bcuite?s?\b/,
+    [
+      ["1 assiette", 200],
+      ["1 petite portion", 120],
+    ],
+  ],
+  [/^(riz|pates?|semoule|quinoa|boulgour|ble|lentille|pois chiche)\b.*\bcrue?s?\b/, [["1 portion", 70]]],
+  [/^(lentille|pois chiche|haricot)/, [["1 portion", 150]]],
+  [/^jambon/, [["1 tranche", 40]]],
+  [/^(saucisse|merguez|chipolata)/, [["1 saucisse", 60]]],
+  [/^(poulet|dinde).*(escalope|blanc|filet)|^(escalope|blanc) de (poulet|dinde)/, [["1 escalope", 130]]],
+  [/^(steak|boeuf).*hache/, [["1 steak", 100]]],
+  [/^(saumon|cabillaud|colin|thon).*(pave|filet|darne)|^(pave|filet) de/, [["1 pavé", 130]]],
+  [/^thon\b/, [["1 boîte", 100]]],
+  [/^sardine/, [["1 boîte", 95]]],
+  [/^(amande|noix|noisette|cacahuete|pistache|noix de cajou)/, [["1 poignée", 30]]],
+  [
+    /^chocolat\b/,
+    [
+      ["1 carré", 10],
+      ["1 barre", 20],
+    ],
+  ],
+  [/^(biscuit|cookie|sable|madeleine)/, [["1 biscuit", 12]]],
+  [/^(whey|proteine)/, [["1 dose", 30]]],
+  [
+    /^huile/,
+    [
+      ["1 c. à soupe", 10],
+      ["1 c. à café", 5],
+    ],
+  ],
+  [/^vinaigre/, [["1 c. à soupe", 15]]],
+  [
+    /^(cafe|expresso|espresso)/,
+    [
+      ["1 tasse", 100],
+      ["1 expresso", 40],
+    ],
+  ],
+  [/^(the|infusion|tisane)/, [["1 tasse", 250]]],
+  [
+    /^(biere|cidre)/,
+    [
+      ["1 demi (25 cl)", 250],
+      ["1 pinte", 500],
+    ],
+  ],
+  [/^(vin|champagne)/, [["1 verre", 125]]],
+  [
+    /^(soda|cola|limonade)/,
+    [
+      ["1 canette", 330],
+      ["1 verre", 200],
+    ],
+  ],
+  [
+    /^(jus|nectar|smoothie|boisson)/,
+    [
+      ["1 verre", 200],
+      ["1 briquette", 330],
+    ],
+  ],
+  [/^(soupe|bouillon|veloute|potage)/, [["1 bol", 300]]],
+  [
+    /^lait\b(?!.*poudre)/,
+    [
+      ["1 verre", 200],
+      ["1 bol", 300],
+    ],
+  ],
+];
+
+/**
+ * Les portions proposées pour un aliment : celle que déclare le produit (Open Food Facts : « 1 tranche (39 g) »),
+ * puis les portions d'usage de l'aliment, puis pour un liquide le verre et la cuillère. En g, ou en ml pour un liquide.
+ */
+export function portionsAliment(a: PourPortions): Array<{ nom: string; quantite: number }> {
+  const unite = uniteAliment(a);
+  const sortie: Array<{ nom: string; quantite: number }> = [];
+  const ajouter = (nom: string, quantite: number) => {
+    if (quantite > 0 && !sortie.some((p) => p.quantite === quantite)) sortie.push({ nom, quantite });
+  };
+  if (a.portion_g && a.portion_g > 0) {
+    const decrit = a.portion_nom?.match(
+      /\(?\b(\d+(?:[.,]\d+)?\s*)?(tranches?|pots?|biscuits?|carres?|barres?|portions?|sachets?|capsules?|bouteilles?|canettes?|verres?|cuilleres?|pieces?)/i,
+    );
+    ajouter(decrit ? `1 ${decrit[2].toLowerCase().replace(/s$/, "")}` : "1 portion", a.portion_g);
+  }
+  // Séché ou en poudre : ce n'est plus « une banane » ni « un œuf ».
+  const nomNormalise = normaliser(a.nom);
+  const regle = /\b(poudre|seche?s?|deshydrate)\b/.test(nomNormalise) ? undefined : PORTIONS_USUELLES.find(([motif]) => motif.test(nomNormalise));
+  for (const [nom, quantite] of regle?.[1] ?? []) ajouter(nom, quantite);
+  if (unite === "ml" && !regle) {
+    ajouter("1 verre", 200);
+    ajouter("1 c. à soupe", 15);
+  }
+  return sortie.slice(0, 4);
 }
 
 function versSortie(a: Record<string, unknown>): AlimentSortie {
+  const pour: PourPortions = {
+    nom: String(a.nom),
+    groupe: (a.groupe as string | null) ?? null,
+    sous_groupe: (a.sous_groupe as string | null) ?? null,
+    portion_g: a.portion_g == null ? null : Number(a.portion_g),
+    portion_nom: (a.portion_nom as string | null) ?? null,
+  };
   return {
     id: String(a.id),
     nom: String(a.nom),
@@ -135,6 +334,8 @@ function versSortie(a: Record<string, unknown>): AlimentSortie {
     portion_nom: (a.portion_nom as string | null) ?? null,
     nutriscore: (a.nutriscore as string | null) ?? null,
     favori: false,
+    unite: uniteAliment(pour),
+    portions: portionsAliment(pour),
   };
 }
 
@@ -200,16 +401,22 @@ async function rechercher(db: KvaliaClient, requete: string, options: { limite?:
   for (const m of mots) locale = locale.ilike("nom_recherche", `%${m}%`);
   const { data: trouves, error } = await locale.limit(80);
   if (error) throw error;
-  // Les plus proches d'abord : nom qui commence par la recherche, aliments génériques, noms courts.
+  // Les plus proches d'abord : l'aliment lui-même (« Banane, pulpe, crue » pour « banane ») avant ses dérivés
+  // (« Nectar de banane »), la forme de base (cru, nature) avant les préparations, le générique avant la marque.
   const rang = (a: Record<string, unknown>) => {
     const n = String(a.nom_recherche);
-    return (n.startsWith(q) ? 0 : n.startsWith(mots[0]) ? 1 : 2) * 1000 + (a.source === "ciqual" ? 0 : 200) + Math.min(199, n.length);
+    const tete = normaliser(String(a.nom).split(/[,(]/)[0]);
+    const proximite = tete === q || tete === `${q}s` ? 0 : n.startsWith(q) ? 1 : n.startsWith(mots[0]) ? 2 : 3;
+    const base = /\b(crue?s?|cuite?s?|nature|frais|fraiche|entier|pulpe)\b/.test(n) ? 0 : 40;
+    return proximite * 1000 + (a.source === "ciqual" || a.source === "perso" ? 0 : 200) + base + Math.min(150, n.length);
   };
   const locaux = [...(trouves ?? [])].sort((a, b) => rang(a) - rang(b));
 
   if (!options.distant || !fetchImpl) return { aliments: locaux.slice(0, limite).map(versSortie), open_food_facts: "ignore" };
   try {
-    const url = `${OFF}/cgi/search.pl?search_terms=${encodeURIComponent(requete.trim())}&search_simple=1&action=process&json=1&page_size=20&lc=fr&cc=fr&fields=${CHAMPS_OFF}`;
+    // Produits vendus en France, par pertinence ; à pertinence égale, les plus scannés (donc les plus courants) d'abord.
+    const question = `${requete.trim().replace(/["():]/g, " ")} countries:"en:france"`;
+    const url = `${OFF_RECHERCHE}?q=${encodeURIComponent(question)}&langs=fr&page_size=24&fields=${CHAMPS_OFF}`;
     const produits = await interrogerOff(url, fetchImpl);
     const lignes = produits.map(depuisOpenFoodFacts).filter((x): x is TablesInsert<"aliments"> => x !== null);
     // Open Food Facts renvoie large : les produits dont le nom contient vraiment les mots cherchés passent devant.

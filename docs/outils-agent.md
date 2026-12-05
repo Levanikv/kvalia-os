@@ -573,7 +573,7 @@ Cherche un aliment dans la base (3 000 aliments génériques de la table CIQUAL 
 - `distant` : booléen — défaut `true` — Interroger aussi Open Food Facts (produits de marque)
 
 **Sortie**
-- `aliments` : liste de objet { id, nom, marque, source, kcal, prot, gluc, lip, fibres, portion_g, portion_nom, nutriscore, favori }
+- `aliments` : liste de objet { id, nom, marque, source, kcal, prot, gluc, lip, fibres, portion_g, portion_nom, nutriscore, favori, unite, portions }
 - `open_food_facts` : `consulte` · `ignore` · `indisponible`
 
 ## `creer_aliment`
@@ -606,6 +606,8 @@ Ajoute un aliment perso à la base, avec ses valeurs pour 100 g (kcal, protéine
 - `portion_nom` : string | null
 - `nutriscore` : string | null
 - `favori` : booléen — défaut `false` — Dans les favoris de l'utilisateur
+- `unite` : `g` · `ml` — défaut `"g"` — Unité de la quantité : ml pour un liquide (les valeurs « pour 100 g » valent alors pour 100 ml)
+- `portions` : liste de objet { nom, quantite } — défaut `[]` — Portions usuelles (« 1 œuf » = 55, « 1 tranche » = 30, « 1 verre » = 200), en g ou en ml selon `unite`
 
 ## `journal_du_jour`
 
@@ -896,7 +898,7 @@ Tous les favoris Nutrition de l'utilisateur : aliments, recettes et repas enregi
 - (aucune)
 
 **Sortie**
-- `aliments` : liste de objet { id, nom, marque, source, kcal, prot, gluc, lip, fibres, portion_g, portion_nom, nutriscore, favori }
+- `aliments` : liste de objet { id, nom, marque, source, kcal, prot, gluc, lip, fibres, portion_g, portion_nom, nutriscore, favori, unite, portions }
 - `recettes` : liste de objet { id, nom, repas, tags, temps_min, portions, kcal, prot, gluc, lip, fibres, favori, ingredients, etapes, utilisations }
 - `repas` : liste de objet { id, nom, repas, favori, kcal, prot, gluc, lip, elements }
 

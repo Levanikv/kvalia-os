@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import type { AlimentSortie, RecetteSortie, Repas, RepasEnregistre, RepasPrecedent } from "@kvalia/core";
 import { BottomSheet } from "@/components/BottomSheet";
 import { ChampRecherche } from "@/components/ChampRecherche";
@@ -9,22 +9,32 @@ import { Icon } from "@/components/Icon";
 import { Segments } from "@/components/Segments";
 import { Toast } from "@/components/Toast";
 import { useAjout } from "../Ajout";
-import { ajouterAuJournalAction, enregistrerRepasAction, noterRepasAction, renommerRepasAction, repeterRepasAction, supprimerRepasAction } from "../actions";
+import {
+  ajouterAuJournalAction,
+  chercherAlimentAction,
+  enregistrerRepasAction,
+  noterRepasAction,
+  renommerRepasAction,
+  repeterRepasAction,
+  supprimerRepasAction,
+} from "../actions";
 import { CHAMP } from "../CreerAliment";
 import { Etoile } from "../Etoile";
+import { titreAliment } from "../Quantite";
 import { CarteRecette } from "../recettes/CarteRecette";
 
 /**
- * Corps de la page « Ajouter à un repas » : quatre sources, une seule à l'écran (segmented control).
- * Favoris → ses aliments, recettes et repas à l'étoile ; Aliments → la feuille d'ajout (`useAjout`) ;
- * Recettes → ses recettes (ajout d'une portion d'un geste, ou la fiche pour choisir) ; Repas → ses repas
- * enregistrés, notés d'un geste. Tout vient de sa base : l'app ne propose rien.
+ * Corps de la page « Ajouter à un repas » : **une seule recherche, au-dessus des quatre onglets** (segmented
+ * control) — elle filtre l'onglet affiché et suit quand on en change. Favoris → ses aliments, recettes et repas à
+ * l'étoile ; Aliments → la base (aliments courants tout de suite, produits de marque juste après), et sans
+ * recherche : scan, photo, saisie rapide, création, récents ; Recettes → les siennes ; Repas → ses repas enregistrés.
+ *
+ * **Ajout en série** : noter quelque chose ne quitte pas la page. Un message confirme, le total du repas se met à
+ * jour, et on enchaîne sur l'aliment suivant ; « Terminé » (barre fixe) ou la croix ramènent au journal.
  */
 type Source = "favoris" | "aliments" | "recettes" | "repas";
 type Props = {
   jour: string;
-  /** Où revenir une fois le repas noté. */
-  retour: string;
   repas: Repas;
   libelle: string;
   /** Ce qui est déjà noté pour ce repas. */
@@ -43,9 +53,17 @@ const SOURCES = [
   { cle: "recettes", label: "Recettes" },
   { cle: "repas", label: "Repas" },
 ] as const;
+const PLACEHOLDERS: Record<Source, string> = {
+  favoris: "Chercher dans mes favoris",
+  aliments: "Banane, skyr, pain de mie…",
+  recettes: "Chercher une recette",
+  repas: "Chercher un repas enregistré",
+};
+/** Au-dessus de la barre « Terminé » (pied de l'écran). */
+const BAS_TOAST_PIED = "calc(var(--page-tabbar-offset) + var(--tabbar-h) + var(--control-xl) + var(--stack-lg))";
 const nf = (n: number) => n.toLocaleString("fr-FR");
 
-export function AjouterRepas({ jour, retour, repas, libelle, dejaKcal, dejaLignes, recettes, mesRepas, alimentsFavoris, recents, precedent }: Props) {
+export function AjouterRepas({ jour, repas, libelle, dejaKcal, dejaLignes, recettes, mesRepas, alimentsFavoris, recents, precedent }: Props) {
   const router = useRouter();
   const { ouvrir } = useAjout();
   const aDesFavoris = alimentsFavoris.length > 0 || recettes.some((r) => r.favori) || mesRepas.some((r) => r.favori);
@@ -56,14 +74,36 @@ export function AjouterRepas({ jour, retour, repas, libelle, dejaKcal, dejaLigne
   const [nom, setNom] = useState("");
   const [occupe, start] = useTransition();
 
-  /** Note puis revient au journal du jour, où la ligne vient d'apparaître. */
-  const noter = (f: () => Promise<{ ok: boolean; erreur?: string }>) =>
+  /** Note et reste sur la page : le message confirme, le total du repas se met à jour, on enchaîne. */
+  const noter = (f: () => Promise<{ ok: boolean; erreur?: string }>, fait: string) =>
     start(async () => {
       const r = await f();
-      if (!r.ok) return setMessage(r.erreur ?? "Action impossible.");
-      router.push(retour);
-      router.refresh();
+      setMessage(r.ok ? fait : (r.erreur ?? "Action impossible."));
+      if (r.ok) router.refresh();
     });
+
+  // Aliments : la base tout de suite, puis les produits de marque si la saisie n'a pas changé.
+  const [trouves, setTrouves] = useState<AlimentSortie[] | null>(null);
+  const [etat, setEtat] = useState<"repos" | "base" | "marques" | "hors_ligne">("repos");
+  const derniere = useRef("");
+  useEffect(() => {
+    const requete = q.trim();
+    derniere.current = requete;
+    if (source !== "aliments" || requete.length < 2) return;
+    const attente = setTimeout(async () => {
+      setEtat("base");
+      const base = await chercherAlimentAction(requete, false);
+      if (derniere.current !== requete) return;
+      if (base.ok) setTrouves(base.valeur.aliments);
+      setEtat("marques");
+      const tout = await chercherAlimentAction(requete, true);
+      if (derniere.current !== requete) return;
+      if (tout.ok) setTrouves(tout.valeur.aliments);
+      setEtat(tout.ok && tout.valeur.open_food_facts === "indisponible" ? "hors_ligne" : "repos");
+    }, 250);
+    return () => clearTimeout(attente);
+  }, [q, source]);
+  const cherche = q.trim().length >= 2;
   /** Change sa base (renommer, supprimer, enregistrer) et reste sur la page. */
   const gerer = (f: () => Promise<{ ok: boolean; erreur?: string }>, fait: string) =>
     start(async () => {
@@ -74,6 +114,9 @@ export function AjouterRepas({ jour, retour, repas, libelle, dejaKcal, dejaLigne
       router.refresh();
     });
   const t = q.trim().toLowerCase();
+  const garde = (texte: string) => !t || texte.toLowerCase().includes(t);
+  const repasVisibles = mesRepas.filter((r) => garde(r.nom) || r.elements.some((e) => garde(e.libelle)));
+  const favorisVisibles = alimentsFavoris.filter((a) => garde(a.nom) || garde(a.marque ?? ""));
   const pourCeRepas = (r: RecetteSortie) => !r.repas.length || r.repas.includes(repas);
   const visibles = recettes
     .filter((r) => !t || r.nom.toLowerCase().includes(t))
@@ -91,7 +134,7 @@ export function AjouterRepas({ jour, retour, repas, libelle, dejaKcal, dejaLigne
           <button
             type="button"
             disabled={occupe}
-            onClick={() => noter(() => ajouterAuJournalAction({ jour, repas, recette_id: r.id, portions: 1 }))}
+            onClick={() => noter(() => ajouterAuJournalAction({ jour, repas, recette_id: r.id, portions: 1 }), `${r.nom} ajouté à ${libelle.toLowerCase()}`)}
             aria-label={`Ajouter une portion de ${r.nom} à ${libelle.toLowerCase()}`}
             className="kv-iconbtn kv-iconbtn-primary shrink-0"
           >
@@ -125,7 +168,7 @@ export function AjouterRepas({ jour, retour, repas, libelle, dejaKcal, dejaLigne
       <button
         type="button"
         disabled={occupe}
-        onClick={() => noter(() => noterRepasAction(r.id, jour, repas))}
+        onClick={() => noter(() => noterRepasAction(r.id, jour, repas), `${r.nom} noté à ${libelle.toLowerCase()}`)}
         aria-label={`Noter ${r.nom} à ${libelle.toLowerCase()}`}
         className="kv-iconbtn kv-iconbtn-primary shrink-0"
       >
@@ -143,8 +186,10 @@ export function AjouterRepas({ jour, retour, repas, libelle, dejaKcal, dejaLigne
             className="tap flex min-w-0 flex-1 items-center gap-[var(--inline-lg)] py-[var(--inset-sm)] pl-[var(--inset-md)] pr-[var(--inset-xs)] text-left"
           >
             <span className="min-w-0 flex-1">
-              <span className="block truncate type-title-sm">{a.nom}</span>
-              <span className="block truncate type-body-sm text-fg-secondary">{[a.marque, `${nf(a.kcal)} kcal / 100 g`].filter(Boolean).join(" · ")}</span>
+              <span className="block truncate type-title-sm">{titreAliment(a).titre}</span>
+              <span className="block truncate type-body-sm text-fg-secondary">
+                {[titreAliment(a).precision, `${nf(a.kcal)} kcal / 100 ${a.unite}`].filter(Boolean).join(" · ")}
+              </span>
             </span>
             <Icon name="add_circle" size={24} className="shrink-0 text-fg-brand" />
           </button>
@@ -165,7 +210,7 @@ export function AjouterRepas({ jour, retour, repas, libelle, dejaKcal, dejaLigne
         <button
           type="button"
           disabled={occupe}
-          onClick={() => noter(() => repeterRepasAction(jour, repas))}
+          onClick={() => noter(() => repeterRepasAction(jour, repas), `${libelle} refait comme la dernière fois`)}
           className="tap flex items-center gap-[var(--inline-md)] rounded-[var(--radius-card)] border border-line-subtle bg-surface-container-default px-[var(--inset-md)] py-[var(--inset-sm)] text-left"
         >
           <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-surface-container-sunken text-fg-secondary">
@@ -179,40 +224,69 @@ export function AjouterRepas({ jour, retour, repas, libelle, dejaKcal, dejaLigne
         </button>
       )}
 
-      <Segments items={SOURCES} actif={source} label="D’où vient ce repas" onChoisir={setSource} />
+      <div className="flex flex-col gap-[var(--stack-sm)]">
+        <ChampRecherche
+          valeur={q}
+          onChange={setQ}
+          placeholder={PLACEHOLDERS[source]}
+          label="Chercher dans mes favoris, les aliments, mes recettes et mes repas"
+          apres={
+            <button
+              type="button"
+              onClick={() => ouvrir({ repas, jour, mode: "scan" })}
+              aria-label="Scanner un code-barres"
+              className="kv-iconbtn shrink-0 border border-line-default"
+            >
+              <Icon name="barcode_scanner" size={22} />
+            </button>
+          }
+        />
+        <Segments items={SOURCES} actif={source} label="D’où vient ce repas" onChoisir={setSource} />
+      </div>
 
       {source === "favoris" && (
         <section className="flex flex-col gap-[var(--stack-md)]" aria-label="Mes favoris">
           {!aDesFavoris && (
             <Vide>Aucun favori pour l’instant. Touche l’étoile d’un aliment, d’une recette ou d’un repas : il arrive ici, à un geste du journal.</Vide>
           )}
-          {mesRepas.some((r) => r.favori) && (
+          {repasVisibles.some((r) => r.favori) && (
             <div className="flex flex-col gap-[var(--stack-sm)]">
               <h3 className="px-[var(--inline-xs)] type-title-md">Repas</h3>
-              {mesRepas.filter((r) => r.favori).map(carteRepas)}
+              {repasVisibles.filter((r) => r.favori).map(carteRepas)}
             </div>
           )}
-          {recettes.some((r) => r.favori) && (
+          {visibles.some((r) => r.favori) && (
             <div className="flex flex-col gap-[var(--stack-sm)]">
               <h3 className="px-[var(--inline-xs)] type-title-md">Recettes</h3>
-              {recettes.filter((r) => r.favori).map(carteRecette)}
+              {visibles.filter((r) => r.favori).map(carteRecette)}
             </div>
           )}
-          {alimentsFavoris.length > 0 && (
+          {favorisVisibles.length > 0 && (
             <div className="flex flex-col gap-[var(--stack-sm)]">
               <h3 className="px-[var(--inline-xs)] type-title-md">Aliments</h3>
-              {listeAliments(alimentsFavoris)}
+              {listeAliments(favorisVisibles)}
             </div>
+          )}
+          {aDesFavoris && t && !favorisVisibles.length && !visibles.some((r) => r.favori) && !repasVisibles.some((r) => r.favori) && (
+            <Vide>Aucun favori pour « {q.trim()} ». Regarde dans Aliments : la recherche te suit d’un onglet à l’autre.</Vide>
           )}
         </section>
       )}
 
       {source === "aliments" && (
         <section className="flex flex-col gap-[var(--stack-md)]" aria-label="Aliments">
-          <button type="button" onClick={() => ouvrir({ repas, jour })} className="kv-field-box w-full !rounded-[var(--radius-control)] text-left">
-            <Icon name="search" size={22} className="shrink-0 text-icon-tertiary" />
-            <span className="type-body-md text-fg-tertiary">Skyr, riz basmati, un produit de marque…</span>
-          </button>
+          {cherche && (
+            <>
+              <p className="flex items-center justify-between px-[var(--inline-xs)] kv-mono" aria-live="polite">
+                <span>{trouves ? `${trouves.length} résultat${trouves.length > 1 ? "s" : ""}` : "Recherche…"}</span>
+                <span>{etat === "marques" ? "+ produits de marque…" : etat === "hors_ligne" ? "produits de marque indisponibles" : ""}</span>
+              </p>
+              {trouves && trouves.length > 0 && listeAliments(trouves)}
+              {trouves && trouves.length === 0 && etat === "repos" && (
+                <Vide>Rien trouvé pour « {q.trim()} ». Essaie un mot plus simple, scanne le produit ou crée l’aliment.</Vide>
+              )}
+            </>
+          )}
           <div className="grid grid-cols-4 gap-[var(--inline-sm)]">
             {(
               [
@@ -235,7 +309,7 @@ export function AjouterRepas({ jour, retour, repas, libelle, dejaKcal, dejaLigne
               </button>
             ))}
           </div>
-          {recents.length > 0 && (
+          {!cherche && recents.length > 0 && (
             <div className="flex flex-col gap-[var(--stack-sm)]">
               <h3 className="px-[var(--inline-xs)] type-title-md">Récents</h3>
               {listeAliments(recents)}
@@ -246,7 +320,6 @@ export function AjouterRepas({ jour, retour, repas, libelle, dejaKcal, dejaLigne
 
       {source === "recettes" && (
         <section className="flex flex-col gap-[var(--stack-sm)]" aria-label="Mes recettes">
-          {recettes.length > 0 && <ChampRecherche valeur={q} onChange={setQ} placeholder="Chercher une recette" label="Chercher une recette" />}
           {visibles.map(carteRecette)}
           {visibles.length === 0 && <Vide>{recettes.length ? "Aucune recette pour cette recherche." : "Aucune recette : crée la première."}</Vide>}
           <Link href="/nutrition/recettes/nouvelle" className="kv-btn kv-btn-tertiary kv-btn-lg kv-btn-block">
@@ -258,7 +331,8 @@ export function AjouterRepas({ jour, retour, repas, libelle, dejaKcal, dejaLigne
 
       {source === "repas" && (
         <section className="flex flex-col gap-[var(--stack-sm)]" aria-label="Mes repas enregistrés">
-          {mesRepas.map(carteRepas)}
+          {repasVisibles.map(carteRepas)}
+          {mesRepas.length > 0 && repasVisibles.length === 0 && <Vide>Aucun repas enregistré pour cette recherche.</Vide>}
           {mesRepas.length === 0 && (
             <Vide>Aucun repas enregistré. Note un repas au journal, puis enregistre-le : tu le renoteras d’un geste, avec tous ses aliments.</Vide>
           )}
@@ -327,7 +401,7 @@ export function AjouterRepas({ jour, retour, repas, libelle, dejaKcal, dejaLigne
           </div>
         )}
       </BottomSheet>
-      <Toast message={message} onFermer={() => setMessage(null)} bas="var(--stack-lg)" />
+      <Toast message={message} onFermer={() => setMessage(null)} bas={BAS_TOAST_PIED} />
     </div>
   );
 }
