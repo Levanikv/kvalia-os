@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  activitesRecentes,
+  ajouterActivite,
+  annulerSeanceLibre,
   PARAMETRES_SPORT_DEFAUT,
   ParametresSport,
   CLASSIQUES,
@@ -1073,5 +1076,49 @@ describe("garde-fous du programme (relecture ADR 0022)", () => {
       expect(db.tables.seances.every((s: any) => s.modele_id === bras && jourSemaine(s.jour) === 1)).toBe(true);
       expect((await executer("programme_actif", {}, ctx(db))).programme).toMatchObject({ manuel: true, semaines: 12 });
     });
+  });
+});
+
+describe("activité en plus du programme", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-05T17:00:00Z"));
+  });
+  afterEach(() => vi.useRealTimers());
+  const vide = () =>
+    fausseDb({
+      exercices_ref: [],
+      programmes: [],
+      seances: [],
+      exercices_seance: [],
+      modeles_seance: [],
+      modeles_exercices: [],
+      pesees: [],
+      profils: [{ id: USER, reglages: { sport: { poids_kg: 80 } } }],
+    });
+
+  it("15 min de sac de frappe : une séance déjà faite, hors programme, avec ses calories (MET × poids × durée)", async () => {
+    const db = vide();
+    const r = await executer("ajouter_activite", { nom: "sac de frappe", duree_min: 15 }, { db, userId: USER });
+    expect(r).toMatchObject({ jour: "2026-12-05", nom: "Sac de frappe", type: "boxe", duree_min: 15, kcal: kcalPour(5.8, 80, 15 * 60), modele_id: null });
+    expect(db.tables.seances[0]).toMatchObject({ etat: "faite", programme_id: null, titre: "Sac de frappe", kcal: 116, jour: "2026-12-05" });
+  });
+
+  it("nom libre, enregistré dans Mes séances (réutilisé la fois suivante) ; les récentes ressortent ; elle se retire", async () => {
+    const db = vide();
+    const a = await ajouterActivite(db, USER, { nom: "Padel", duree_min: 60, type: "cardio", enregistrer: true });
+    expect(a.kcal).toBe(kcalPour(7, 80, 3600));
+    expect(db.tables.modeles_seance).toHaveLength(1);
+    const b = await ajouterActivite(db, USER, { nom: "Padel", duree_min: 45, enregistrer: true, jour: "2026-12-04" });
+    expect(db.tables.modeles_seance).toHaveLength(1);
+    expect(b.modele_id).toBe(a.modele_id);
+    await ajouterActivite(db, USER, { nom: "Shadow boxing", duree_min: 12 });
+    expect((await activitesRecentes(db, USER)).map((x) => x.nom).sort()).toEqual(["Padel", "Shadow boxing"]);
+    await expect(annulerSeanceLibre(db, USER, a.seance_id)).resolves.toMatchObject({ supprime: true });
+    expect(db.tables.seances).toHaveLength(2);
+  });
+
+  it("pas à l'avance", async () => {
+    await expect(ajouterActivite(vide(), USER, { nom: "Course à pied", duree_min: 30, jour: "2026-12-06" })).rejects.toThrow("pas à l'avance");
   });
 });

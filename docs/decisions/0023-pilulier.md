@@ -1,6 +1,6 @@
 # 0023 — Pilulier : les compléments et leur posologie, cochés chaque jour ; des repères de dose, pas des conseils
 
-**Date** : 3 déc. 2026 · **Statut** : acceptée · précise [0022](0022-sport-nutrition-sans-generation.md)
+**Date** : 3 déc. 2026 · **Statut** : acceptée (présentation compacte et placement sous les repas depuis le 5 déc. 2026) · précise [0022](0022-sport-nutrition-sans-generation.md)
 
 ## Contexte
 

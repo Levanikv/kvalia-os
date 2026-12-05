@@ -5,7 +5,16 @@
  */
 import { z } from "zod";
 import { Ligne, Priorite, Tache, VueJour } from "./schemas";
-import { DeplacementSeance, ModeleSeanceEntree, ModificationProgramme, ParametresSport, ProgrammeEntree, RechercheExercice, SeanceSemaine } from "./sport";
+import {
+  EntreeActivite,
+  DeplacementSeance,
+  ModeleSeanceEntree,
+  ModificationProgramme,
+  ParametresSport,
+  ProgrammeEntree,
+  RechercheExercice,
+  SeanceSemaine,
+} from "./sport";
 import { DefiEntree, MesureDefi, ModificationDefi, NotationDefi } from "./defis";
 import { ComplementEntree, ModificationComplement, MomentPrise, NotationComplement } from "./complements";
 import { AlimentEntree, AlimentSortie } from "./aliments";
@@ -366,9 +375,24 @@ export const tools = {
     output: z.object({ modele_id: z.string().uuid(), nom: z.string(), nb_exercices: z.number(), deja: z.boolean() }),
   },
 
+  ajouter_activite: {
+    description:
+      "Note une activité faite en plus du programme, après coup : « j'ai fait 15 min de sac de frappe », « 30 min de course ». Crée une séance déjà faite, sans exercices, dont les calories (MET × poids × durée) comptent dans la journée ; la séance du jour n'est pas touchée. Activités connues : Sac de frappe, Shadow boxing, Sparring, Corde à sauter, Course à pied, Vélo, Marche, Natation, HIIT, Abdos / gainage, Mobilité / étirements — un nom libre est accepté (préciser `type`). `enregistrer` la garde dans « Mes séances ». Se retire avec annuler_seance.",
+    input: EntreeActivite,
+    output: z.object({
+      seance_id: z.string().uuid(),
+      jour: z.string(),
+      nom: z.string(),
+      type: z.string(),
+      duree_min: z.number(),
+      kcal: z.number(),
+      modele_id: z.string().uuid().nullable(),
+    }),
+  },
+
   annuler_seance: {
     description:
-      "Annule une séance hors programme pas encore commencée (séance perso posée une seule fois) : elle disparaît du jour. Une séance du programme ne s'annule pas, elle se reporte (deplacer_seance) ; une séance commencée ou faite reste dans l'historique.",
+      "Annule une séance hors programme pas encore commencée (séance perso posée une seule fois), ou retire une activité notée après coup (ajouter_activite) : elle disparaît du jour. Une séance du programme ne s'annule pas, elle se reporte (deplacer_seance) ; une séance commencée ou faite reste dans l'historique.",
     input: z.object({ seance_id: z.string().uuid() }),
     output: z.object({ seance_id: z.string().uuid(), supprime: z.boolean() }),
   },

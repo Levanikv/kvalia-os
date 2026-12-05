@@ -313,3 +313,18 @@ export async function deplacerSeanceAction(seanceId: string, jour: string, si_oc
     return { ok: false as const, erreur: e instanceof Error ? e.message : "Déplacement impossible." };
   }
 }
+
+/** Noter une activité faite en plus du programme (outil ajouter_activite) : ses calories comptent dans la journée. */
+export async function ajouterActiviteAction(entree: { nom: string; duree_min: number; jour: string; enregistrer: boolean }) {
+  const { supabase, user } = await session();
+  try {
+    const valeur = await executer("ajouter_activite", entree, { db: supabase, userId: user.id });
+    revalidatePath("/sport");
+    revalidatePath("/sport/programme");
+    revalidatePath("/nutrition");
+    revalidatePath("/");
+    return { ok: true as const, valeur };
+  } catch (e) {
+    return { ok: false as const, erreur: e instanceof Error ? e.message : "Ajout impossible." };
+  }
+}

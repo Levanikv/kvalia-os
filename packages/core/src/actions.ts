@@ -31,6 +31,7 @@ import {
   arreterProgramme,
   programmeActifDetail,
   enregistrerSeanceFavorite,
+  ajouterActivite,
   annulerSeanceLibre,
   creerModeleSeance,
   modifierModeleSeance,
@@ -448,6 +449,10 @@ export async function executer<T extends ToolName>(nom: T, entree: ToolInput<T>,
     case "enregistrer_seance_favorite": {
       const e = entree as ToolInput<"enregistrer_seance_favorite">;
       return (await enregistrerSeanceFavorite(ctx.db, ctx.userId, e.seance_id, e.nom)) as ToolOutput<T>;
+    }
+
+    case "ajouter_activite": {
+      return (await ajouterActivite(ctx.db, ctx.userId, entree as ToolInput<"ajouter_activite">)) as ToolOutput<T>;
     }
 
     case "annuler_seance": {

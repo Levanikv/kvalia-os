@@ -949,11 +949,17 @@ async function supprimerSeance(db: KvaliaClient, userId: string, seanceId: strin
 
 /** Annule une séance hors programme pas encore commencée (séance perso posée une seule fois). */
 export async function annulerSeanceLibre(db: KvaliaClient, userId: string, seanceId: string) {
-  const { data: se, error } = await db.from("seances").select("id, etat, programme_id").eq("id", seanceId).eq("user_id", userId).maybeSingle();
+  const { data: se, error } = await db.from("seances").select("id, etat, programme_id, debut_le").eq("id", seanceId).eq("user_id", userId).maybeSingle();
   if (error) throw error;
   if (!se) throw new Error("Séance introuvable.");
   if (se.programme_id) throw new Error("Cette séance fait partie du programme : reporte-la plutôt (deplacer_seance).");
-  if (se.etat !== "prevue") throw new Error("Cette séance est déjà commencée ou faite : elle reste dans l'historique.");
+  // Une activité ajoutée après coup (ajouter_activite : faite d'emblée, jamais chronométrée, sans exercices) se retire.
+  let activite = false;
+  if (se.etat === "faite" && !se.debut_le) {
+    const { count } = await db.from("exercices_seance").select("id", { count: "exact", head: true }).eq("seance_id", seanceId);
+    activite = !count;
+  }
+  if (se.etat !== "prevue" && !activite) throw new Error("Cette séance est déjà commencée ou faite : elle reste dans l'historique.");
   await supprimerSeance(db, userId, seanceId);
   return { seance_id: seanceId, supprime: true };
 }
@@ -2022,4 +2028,110 @@ export async function recalerSeancesManquees(db: KvaliaClient, userId: string) {
     }
   }
   return { recalees: manquees.length, deplacees, fin };
+}
+
+// ---------- Activité en plus (ce qu'on a fait en dehors du programme : sac de frappe, course, corde…) ----------
+
+/**
+ * Activités courantes, avec leur dépense (MET, Compendium of Physical Activities) et le type de séance où les ranger.
+ * Un nom libre est accepté : il prend le MET de son type.
+ */
+export const ACTIVITES: ReadonlyArray<{ cle: string; nom: string; type: "boxe" | "cardio" | "hiit" | "maison"; met: number; icone: string }> = [
+  { cle: "sac", nom: "Sac de frappe", type: "boxe", met: 5.8, icone: "sports_mma" },
+  { cle: "shadow", nom: "Shadow boxing", type: "boxe", met: 5.5, icone: "sports_martial_arts" },
+  { cle: "sparring", nom: "Sparring", type: "boxe", met: 7.8, icone: "sports_kabaddi" },
+  { cle: "corde", nom: "Corde à sauter", type: "cardio", met: 10, icone: "sprint" },
+  { cle: "course", nom: "Course à pied", type: "cardio", met: 9.3, icone: "directions_run" },
+  { cle: "velo", nom: "Vélo", type: "cardio", met: 7, icone: "directions_bike" },
+  { cle: "marche", nom: "Marche", type: "cardio", met: 3.8, icone: "directions_walk" },
+  { cle: "natation", nom: "Natation", type: "cardio", met: 6, icone: "pool" },
+  { cle: "hiit", nom: "HIIT", type: "hiit", met: 8, icone: "bolt" },
+  { cle: "abdos", nom: "Abdos / gainage", type: "maison", met: 3.8, icone: "self_improvement" },
+  { cle: "mobilite", nom: "Mobilité / étirements", type: "maison", met: 2.5, icone: "accessibility_new" },
+];
+
+export const EntreeActivite = z.object({
+  nom: z.string().trim().min(1).max(60).describe("Ce qui a été fait : « Sac de frappe », « Shadow boxing », « Course à pied »… ou un nom libre"),
+  duree_min: z.number().int().min(1).max(300).describe("Durée en minutes"),
+  jour: z.string().date().optional().describe("Jour de l'activité (aujourd'hui par défaut, jamais dans le futur)"),
+  type: z.enum(["boxe", "cardio", "hiit", "maison"]).optional().describe("Pour un nom libre : la famille (cardio par défaut)"),
+  enregistrer: z.boolean().default(false).describe("Garder cette activité dans « Mes séances » pour la retrouver et la planifier"),
+});
+
+/** L'activité connue qui porte ce nom (à la casse et aux accents près), ou `undefined`. */
+const activiteConnue = (nom: string) => {
+  const cle = (t: string) =>
+    t
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
+  return ACTIVITES.find((a) => cle(a.nom) === cle(nom));
+};
+
+/** Calories d'une activité pour un poids et une durée (même formule que les séances : MET × kg × h). */
+export function kcalActivite(nom: string, dureeMin: number, poidsKg: number, type?: string): number {
+  const connue = activiteConnue(nom);
+  return kcalPour(connue?.met ?? MET_SEANCE[type ?? "cardio"] ?? 7, poidsKg, dureeMin * 60);
+}
+
+/**
+ * Note une activité faite en plus du programme : une séance déjà faite, hors programme, sans exercices à cocher,
+ * dont les calories comptent dans la journée (cible de Nutrition). Elle s'ajoute à la séance du jour sans la toucher.
+ * `enregistrer` la garde dans « Mes séances » (une séance perso du même nom est réutilisée si elle existe).
+ */
+export async function ajouterActivite(db: KvaliaClient, userId: string, brut: z.input<typeof EntreeActivite>) {
+  const e = EntreeActivite.parse(brut);
+  const jour = e.jour ?? aujourdhuiIso();
+  if (jour > aujourdhuiIso()) throw new Error("Une activité se note le jour même ou après coup, pas à l'avance : planifie plutôt une séance.");
+  const connue = activiteConnue(e.nom);
+  const nom = connue?.nom ?? e.nom;
+  const type = connue?.type ?? e.type ?? "cardio";
+  const params = await parametresSport(db, userId);
+  const { poids } = await poidsActuel(db, userId, params);
+  const kcal = kcalActivite(nom, e.duree_min, poids, type);
+
+  let modeleId: string | null = null;
+  if (e.enregistrer) {
+    const { data: existant } = await db.from("modeles_seance").select("id").eq("user_id", userId).ilike("nom", nom).limit(1);
+    modeleId = existant?.[0]?.id ?? (await creerModeleSeance(db, userId, { nom, type, exercices: [], notes: null })).id;
+  }
+  const { data, error } = await db
+    .from("seances")
+    .insert({
+      user_id: userId,
+      programme_id: null,
+      modele_id: modeleId,
+      jour,
+      type,
+      titre: nom,
+      duree_min: e.duree_min,
+      etat: "faite",
+      faite_le: new Date().toISOString(),
+      kcal,
+    })
+    .select("id")
+    .single();
+  if (error) throw error;
+  return { seance_id: data.id, jour, nom, type, duree_min: e.duree_min, kcal, modele_id: modeleId };
+}
+
+/** Ses dernières activités en plus (nom, durée) : pour les renoter d'un geste, la plus récente d'abord. */
+export async function activitesRecentes(db: KvaliaClient, userId: string, limite = 6): Promise<Array<{ nom: string; type: string; duree_min: number }>> {
+  const { data, error } = await db
+    .from("seances")
+    .select("titre, type, duree_min, jour, debut_le, programme_id")
+    .eq("user_id", userId)
+    .eq("etat", "faite")
+    .in("type", ["boxe", "cardio", "hiit", "maison"])
+    .order("jour", { ascending: false })
+    .limit(60);
+  if (error) throw error;
+  const vues = new Map<string, { nom: string; type: string; duree_min: number }>();
+  for (const s of data ?? []) {
+    if (s.programme_id || s.debut_le || !s.titre || vues.has(s.titre)) continue;
+    vues.set(s.titre, { nom: s.titre, type: s.type, duree_min: s.duree_min ?? 15 });
+  }
+  return [...vues.values()].slice(0, limite);
 }

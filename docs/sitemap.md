@@ -25,7 +25,7 @@ Source de vérité pour le routing de `apps/web`. Une mini-app = un module = un 
 │   │                                 d'un créneau ou échanger) et, un jour sans séance, « Faire <séance> » (la prochaine vient à
 │   │                                 aujourd'hui, les suivantes remontent d'un créneau) ; les séances manquées sont recalées à
 │   │                                 l'ouverture ; puis deux tuiles de chiffres (la semaine, l'énergie du jour → Nutrition),
-│   │                                 la routine du jour — pilulier (gélules à cocher) et défis (« + 1 000 pas », cocher, feuille de saisie) ; ce qui n'est pas en place se propose en puce (« + Pilulier », « + Défi ») — et les records.
+│   │                                 « J'ai fait autre chose » (activité en plus : nom, durée, à garder dans Mes séances — ADR 0025) ; la routine du jour — pilulier (gélules à cocher) et défis (« + 1 000 pas », cocher, feuille de saisie) ; ce qui n'est pas en place se propose en puce (« + Pilulier », « + Défi ») — et les records.
 │   │                                 Sans programme à suivre (mode mes séances) : ticket « On s'entraîne ? » → /sport/aujourdhui ;
 │   │                                 jour de repos d'un programme : lien « Ou lancer une de mes séances »
 │   │                                 Plusieurs séances par jour possibles (muscu + boxe) · ?jour=YYYY-MM-DD pour un autre jour
@@ -62,7 +62,8 @@ Source de vérité pour le routing de `apps/web`. Une mini-app = un module = un 
 │   └── /sport/historique             Séances faites par mois (kcal, durée, ressenti) — ouvert depuis Programme › Plan et les records
 ├── /nutrition            Mini-app Nutrition
 │   ├── /nutrition                    Accueil du jour (onglet Accueil) · ?jour=YYYY-MM-DD : même en-tête que Sport, puis le bilan
-│   │                                 (le pilulier du jour s'affiche entre le bilan et les repas quand il y a des compléments à prendre)
+│   │                                 (sous le bilan : « Sport du jour », les séances faites et leurs calories ; après les repas : le pilulier du jour,
+│   │                                 compact, quand il y a des compléments à prendre)
 │   │                                 en une carte (anneau : calories restantes, mangé découpé par macro ; mangées, brûlées ;
 │   │                                 trois jauges) et les repas en tuiles — celui du moment en tête, en grand (« Comme hier »
 │   │                                 en petit), les autres sur deux colonnes (illustration, calories, « + » → /nutrition/ajouter).
@@ -70,6 +71,8 @@ Source de vérité pour le routing de `apps/web`. Une mini-app = un module = un 
 │   │                                 compléter, « Enregistrer ce repas » → Mes repas). Le « + » de la barre se déploie : Photo du
 │   │                                 repas · Scanner un produit · Ajouter à un repas
 │   ├── /nutrition/ajouter            Ajouter à un repas (plein écran) · ?repas=&jour= : choix du repas, « Comme la dernière fois »,
+│   │                                 — une seule recherche pour Favoris / Aliments / Recettes / Repas, quantité par portion ou au
+│   │                                 poids (ml pour les liquides), ajout en série : on reste sur l'écran jusqu'à « Terminé » (ADR 0024) —
 │   │                                 puis quatre sources en segmented control — Favoris (aliments, recettes et repas à l'étoile),
 │   │                                 Aliments (recherche CIQUAL + Open Food Facts + aliments perso, scan du code-barres ou QR code
 │   │                                 GS1, photo du repas estimée par IA, saisie rapide, « Créer un aliment », récents → feuille

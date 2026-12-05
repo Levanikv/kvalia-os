@@ -3,7 +3,7 @@
 > Généré depuis `packages/core/src/tools.ts` par `pnpm doc:outils` — ne pas éditer à la main.
 > Chaque outil est exposé tel quel par `apps/agent` (serveur MCP) et appelé par l'app via `executer()` : même entrée, même sortie, même règle.
 
-64 outils. Ceux marqués **à confirmer** modifient beaucoup de données : l'agent demande avant.
+65 outils. Ceux marqués **à confirmer** modifient beaucoup de données : l'agent demande avant.
 
 ## `ajouter_produit`
 
@@ -327,9 +327,29 @@ Garde une séance dans « Mes séances » (favori) : ses exercices, séries, rep
 - `nb_exercices` : nombre
 - `deja` : booléen
 
+## `ajouter_activite`
+
+Note une activité faite en plus du programme, après coup : « j'ai fait 15 min de sac de frappe », « 30 min de course ». Crée une séance déjà faite, sans exercices, dont les calories (MET × poids × durée) comptent dans la journée ; la séance du jour n'est pas touchée. Activités connues : Sac de frappe, Shadow boxing, Sparring, Corde à sauter, Course à pied, Vélo, Marche, Natation, HIIT, Abdos / gainage, Mobilité / étirements — un nom libre est accepté (préciser `type`). `enregistrer` la garde dans « Mes séances ». Se retire avec annuler_seance.
+
+**Entrée**
+- `nom` : string (trim) — Ce qui a été fait : « Sac de frappe », « Shadow boxing », « Course à pied »… ou un nom libre
+- `duree_min` : entier — Durée en minutes
+- `jour` : string (date) (optionnel) — Jour de l'activité (aujourd'hui par défaut, jamais dans le futur)
+- `type` : `boxe` · `cardio` · `hiit` · `maison` (optionnel) — Pour un nom libre : la famille (cardio par défaut)
+- `enregistrer` : booléen — défaut `false` — Garder cette activité dans « Mes séances » pour la retrouver et la planifier
+
+**Sortie**
+- `seance_id` : string (uuid)
+- `jour` : string
+- `nom` : string
+- `type` : string
+- `duree_min` : nombre
+- `kcal` : nombre
+- `modele_id` : string (uuid) | null
+
 ## `annuler_seance`
 
-Annule une séance hors programme pas encore commencée (séance perso posée une seule fois) : elle disparaît du jour. Une séance du programme ne s'annule pas, elle se reporte (deplacer_seance) ; une séance commencée ou faite reste dans l'historique.
+Annule une séance hors programme pas encore commencée (séance perso posée une seule fois), ou retire une activité notée après coup (ajouter_activite) : elle disparaît du jour. Une séance du programme ne s'annule pas, elle se reporte (deplacer_seance) ; une séance commencée ou faite reste dans l'historique.
 
 **Entrée**
 - `seance_id` : string (uuid)

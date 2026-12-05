@@ -7,14 +7,15 @@ import { jourDepuis } from "../sport/lib";
 import { Bilan } from "./Bilan";
 import { Pilulier } from "./Pilulier";
 import { RepasDuJour } from "./Repas";
+import { SportDuJour } from "./SportDuJour";
 
 type Props = { searchParams: Promise<{ jour?: string }> };
 
 /**
  * Nutrition — accueil du jour (même en-tête que Sport : sélecteur, date, bande de jours). Le bilan (`Bilan` : ce
- * qu'il reste, mangées, brûlées, macros), le pilulier du jour s'il y a des compléments à prendre (`Pilulier`), et
- * les repas en tuiles (`RepasDuJour` : celui du moment en tête, les autres sur deux colonnes). Rien n'est proposé ni conseillé : on note ce qu'on mange. Les
- * recettes sont dans la barre du bas ; le « + » de la barre déploie la photo, le scan et l'ajout à un repas.
+ * qu'il reste, mangées, brûlées, macros), le récap des séances faites et de leurs calories (`SportDuJour`), les repas
+ * en tuiles (`RepasDuJour` : celui du moment en tête, les autres sur deux colonnes). Rien n'est proposé ni conseillé : on note ce qu'on mange. Les
+ * recettes sont dans la barre du bas ; le pilulier du jour, compact, vient après les repas (`Pilulier`) ; le « + » de la barre déploie la photo, le scan et l'ajout à un repas.
  */
 export default async function Page({ searchParams }: Props) {
   const { supabase, user } = await session();
@@ -54,8 +55,9 @@ export default async function Page({ searchParams }: Props) {
       <RealtimeRefresh tables={["seances", "journal_repas", "complements", "complements_prises"]} />
       <div className="cascade flex flex-col gap-[var(--stack-xl)]">
         <Bilan cible={j.cible} brule={j.brule} consomme={j.consomme} reste={j.reste} macros={macros} />
-        <Pilulier key={`pilulier-${jour}`} complements={complements} jour={jour} modifiable={jour <= auj} />
+        <SportDuJour seances={j.seances} jour={jour} aujourdhui={auj} />
         <RepasDuJour key={jour} jour={jour} aujourdhui={auj} modifiable={jour <= auj} repas={cartes} />
+        <Pilulier key={`pilulier-${jour}`} complements={complements} jour={jour} modifiable={jour <= auj} />
       </div>
     </ModuleFrame>
   );

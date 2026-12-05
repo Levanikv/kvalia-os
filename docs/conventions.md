@@ -46,6 +46,19 @@ Ce qui n'est pas vérifié par `pnpm check` (types, lint, tests, doc des outils)
 - **Hiérarchie d'écran** : header (`ModuleFrame`) → barre optionnelle (bande de jours, filtres) → hero (la chose à faire) → cartes d'entrée (`EntreeCarte`) → liens secondaires. Chaque niveau important expose ses sous-modules en cartes avec un chiffre et une ligne de contexte.
 - **CTA toujours visibles** : l'action principale d'un écran (ou la paire principale/secondaire) est en **barre fixe en bas**, pas au bout du défilement — `ModuleFrame pied={…}` (posée au-dessus de la barre de l'app), `EcranPlein pied={…}` (plein écran), `BottomSheet pied={…}` (hors de la zone qui défile de la feuille). Un CTA *dans* une carte (hero de séance) reste dans la carte s'il est visible sans défiler.
 - **Feuilles** (`BottomSheet`) pour le contextuel ; une seule ouverte à la fois ; bouton principal plein (`bg-action-primary text-fg-on-brand`), secondaire `bg-surface-default`.
+- **Un composant par usage, le même partout** (ne pas en inventer un autre pour le même geste) :
+
+  | Usage | Composant | Où |
+  | --- | --- | --- |
+  | Changer de vue dans un écran (2 à 4 vues) | `Segments` | sources d'un repas, portion / poids, vue du programme |
+  | Chercher dans une liste | `ChampRecherche` (un seul par écran, au-dessus des `Segments` ; boutons d'action dans `apres`) | aliments, recettes, exercices |
+  | Filtrer une liste (un choix, « Tout » en premier) | `Puces` ; filtres secondaires dans une feuille (`BoutonFiltres`) | parties du corps, repas des recettes |
+  | Choisir une valeur parmi quelques-unes | rangée de `.kv-chip` en `radiogroup` (retour à la ligne) | repas, activité, durée, raccourcis de quantité |
+  | Régler un nombre | bloc « − valeur + » sur fond `surface-container-sunken`, raccourcis en `.kv-chip` dessous | quantité, durée |
+  | Oui / non | `.kv-switch` | garder dans Mes séances |
+  | Action principale de l'écran | `pied` de `ModuleFrame` / `BottomSheet` | Terminé, Ajouter |
+  | Confirmer sans quitter l'écran | `Toast` | aliment ajouté, activité notée |
+
 - **Une vue à la fois, des filtres rangés** : plusieurs contenus sur un écran → `Segments` (segmented control) ; une liste filtrable → `ChampRecherche` + une seule rangée de `Puces` + feuille « Filtres » (`BoutonFiltres`). Chiffres clés → `Tuile` (un nombre, gros, deux par ligne). Détail : `docs/sitemap.md` § Navigation.
 - **Navigation** : menu « Applications » + `ModuleBar` par app (`packages/ui/src/index.ts`) ; Sport & Nutrition : sélecteur dans l'en-tête et une barre par espace (ADR 0020). Le « + » n'existe que s'il a un rôle (`actionPour`). Un écran de détail : flèche retour à gauche, pas de burger. Les états et dates vont en query (`?jour=`, `?etat=`), jamais dans le chemin.
 - **Couleurs** : rôles du design system Figma (`bg-surface-canvas|default|sunken`, `text-fg-primary|secondary|tertiary`, `border-line-default`, `bg-action-primary` + `text-fg-on-brand`, `text-fg-brand`, `bg-surface-brand-subtle`) ; statuts (`text-feedback-success-text`, `bg-feedback-danger-subtle`…) ; jamais d'hexa ni de primitive (`--amber-400`, `--brand-*`) dans un composant (la boxe utilise la 2ᵉ teinte du module : `text-fg-accent` / `bg-surface-accent`). Référence : `packages/ui/DESIGN_SYSTEM.md`.

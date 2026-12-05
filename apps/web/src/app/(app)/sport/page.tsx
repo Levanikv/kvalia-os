@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
-import { bilanJour, defiSemaine, executer, listerComplements, listerDefis, parametresSport, poidsActuel } from "@kvalia/core";
+import { activitesRecentes, bilanJour, defiSemaine, executer, listerComplements, listerDefis, parametresSport, poidsActuel } from "@kvalia/core";
 import { Icon } from "@/components/Icon";
 import { ModuleFrame } from "@/components/ModuleFrame";
 import { Tuile } from "@/components/Tuile";
@@ -10,6 +10,7 @@ import { aujourdhui, session } from "@/lib/session";
 import { Pilulier } from "../nutrition/Pilulier";
 import { DefisDuJour } from "./Defis";
 import { enteteJour } from "./entete";
+import { ActiviteEnPlus } from "./ActiviteEnPlus";
 import { HeroSeance, TicketLibre, TicketRepos } from "./HeroSeance";
 import { Records } from "./Records";
 import { FaireAujourdhui, ReporterSeance, type Occupes } from "./Reporter";
@@ -51,7 +52,7 @@ export default async function Page({ searchParams }: Props) {
   const ob = params.onboarding;
   if (!programme && !ob?.termine && !ob?.passe) redirect("/sport/bienvenue");
   // Une seule vague de requêtes en parallèle (poids, prochaine séance, rangs) au lieu de deux à la suite.
-  const [{ poids }, prochaine, numeros, { data: aVenir }, { count: nbMesSeances }] = await Promise.all([
+  const [{ poids }, prochaine, numeros, { data: aVenir }, { count: nbMesSeances }, recentes] = await Promise.all([
     poidsActuel(supabase, user.id, params),
     seances.length === 0
       ? supabase
@@ -78,6 +79,7 @@ export default async function Page({ searchParams }: Props) {
     // Séances de salle prévues dans les huit jours : pour proposer un report sans empiler deux séances.
     supabase.from("seances").select("jour, titre").gte("jour", auj).lte("jour", decaler(auj, 8)).eq("etat", "prevue").neq("type", "boxe"),
     supabase.from("modeles_seance").select("id", { count: "exact", head: true }),
+    activitesRecentes(supabase, user.id),
   ]);
   const occupes: Occupes = Object.fromEntries((aVenir ?? []).map((x) => [x.jour, x.titre ?? "Séance"]));
   const numero = (id: string) => {
@@ -189,6 +191,9 @@ export default async function Page({ searchParams }: Props) {
             Ou lancer une de mes séances
           </Link>
         )}
+
+        {/* Ce qu'on a fait en plus du programme (sac de frappe, course…) : noté après coup, avec sa durée. */}
+        {jour <= auj && (programme || ob?.termine) && <ActiviteEnPlus jour={jour} aujourdhui={auj} poids={poids} recentes={recentes} />}
 
         {/* Deux chiffres, pas plus : où en est la semaine, ce qu'il reste à manger aujourd'hui. */}
         <section className="grid grid-cols-2 gap-[var(--inline-md)]" aria-label="En un coup d’œil">
