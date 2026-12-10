@@ -39,3 +39,11 @@ immersif (minuteur de l'étape, du tour, de la séance), comme les meilleures ap
   reste en cours).
 - Les répétitions faites ne sont pas enregistrées étape par étape : un circuit compte par sa durée.
 - Sur iPhone, le son passe par l'audio web : il faut que le téléphone ne soit pas en mode silencieux.
+
+## Complément — l'éditeur en pile
+
+L'éditeur montre le circuit comme le minuteur le joue : une pile de blocs de haut en bas (préparation, le tour avec
+chaque étape et le repos qui la suit, repos entre les tours), chacun réglable d'un tap dans une feuille. Le repos entre
+les étapes reste un seul réglage (`repos_exercice_s`) tant qu'on ne coupe pas « Même repos partout » ; sinon chaque
+étape porte le sien (`etapes[].repos_s`, 0 = on enchaîne). Une étape en cours d'ajout reste un brouillon de l'écran :
+elle n'entre dans le circuit que nommée.

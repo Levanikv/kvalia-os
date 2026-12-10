@@ -1,7 +1,7 @@
 /**
  * Circuit (ADR 0026) : une séance qui se joue au minuteur — des étapes qu'on enchaîne, chacune au temps (« corde à
  * sauter, 30 s ») ou aux répétitions (« 30 pompes », on passe à la suivante quand c'est fait), répétées sur plusieurs
- * tours, avec un repos entre les étapes et un repos entre les tours. Un Tabata est un circuit (8 × 20 s / 10 s).
+ * tours, avec un repos entre les étapes (le même partout, ou réglé étape par étape) et un repos entre les tours. Un Tabata est un circuit (8 × 20 s / 10 s).
  *
  * Tout est pur ici : `deroulerCircuit` met le circuit à plat, phase après phase ; l'écran n'a plus qu'à les suivre.
  */
@@ -14,6 +14,14 @@ export const EtapeCircuit = z.object({
     .enum(["duree", "reps"])
     .describe("« duree » : l'étape se joue au compte à rebours ; « reps » : on passe à la suivante quand les répétitions sont faites"),
   valeur: z.number().int().min(1).max(3600).describe("Secondes si mode = duree, nombre de répétitions si mode = reps"),
+  repos_s: z
+    .number()
+    .int()
+    .min(0)
+    .max(600)
+    .nullable()
+    .optional()
+    .describe("Repos après cette étape, en secondes, s'il diffère du repos du circuit (repos_exercice_s) ; absent = celui du circuit"),
 });
 export type EtapeCircuit = z.infer<typeof EtapeCircuit>;
 
@@ -59,6 +67,9 @@ const cible = (e: EtapeCircuit) => (e.mode === "duree" ? `${e.valeur} s` : `${e.
 /** « Pompes · 30 reps », « Corde à sauter · 30 s » : l'étape et sa cible, en une ligne. */
 export const libelleEtape = (e: EtapeCircuit) => `${e.nom} · ${cible(e)}`;
 
+/** Repos après l'étape `i` d'un tour : le sien s'il est réglé, sinon celui du circuit. */
+export const reposApres = (c: Pick<Circuit, "etapes" | "repos_exercice_s">, i: number) => c.etapes[i]?.repos_s ?? c.repos_exercice_s;
+
 /**
  * Le circuit mis à plat : préparation, puis pour chaque tour chaque étape, un repos entre deux étapes et un repos
  * plus long entre deux tours. Pas de repos après la toute dernière étape ; un repos de 0 s n'est pas une phase.
@@ -72,8 +83,8 @@ export function deroulerCircuit(brut: CircuitEntree): PhaseCircuit[] {
     c.etapes.forEach((e, i) => {
       phases.push({ genre: "effort", tour, etape: i, ...vers(e), duree_s: e.mode === "duree" ? e.valeur : null, reps: e.mode === "reps" ? e.valeur : null });
       const derniere = i === c.etapes.length - 1;
-      if (!derniere && c.repos_exercice_s > 0)
-        phases.push({ genre: "repos", tour, etape: i + 1, ...vers(c.etapes[i + 1]), duree_s: c.repos_exercice_s, reps: null });
+      const repos = reposApres(c, i);
+      if (!derniere && repos > 0) phases.push({ genre: "repos", tour, etape: i + 1, ...vers(c.etapes[i + 1]), duree_s: repos, reps: null });
       if (derniere && tour < c.tours && c.repos_tour_s > 0)
         phases.push({ genre: "repos_tour", tour, etape: 0, ...vers(c.etapes[0]), duree_s: c.repos_tour_s, reps: null });
     });

@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { deroulerCircuit, libelleEtape, resumeCircuit, type Circuit, type PhaseCircuit } from "@kvalia/core";
+import { deroulerCircuit, libelleEtape, reposApres, resumeCircuit, type Circuit, type PhaseCircuit } from "@kvalia/core";
 import { Icon } from "@/components/Icon";
 import { chrono, demarrer, terminer } from "../../actions";
 import { formatChrono } from "../../lib";
@@ -28,6 +28,13 @@ export type SeanceCircuit = {
   notes: string | null;
 };
 
+/** Le repos entre les étapes en un mot : sa durée s'il est le même partout, « variable » sinon. */
+function reposEtapes(c: Circuit): string {
+  const repos = new Set(c.etapes.slice(0, -1).map((_, i) => reposApres(c, i)));
+  if (repos.size > 1) return "Variable";
+  const [r = 0] = [...repos];
+  return r ? formatChrono(r) : "—";
+}
 const LIBELLES: Record<PhaseCircuit["genre"], string> = { preparation: "Prépare-toi", effort: "Effort", repos: "Repos", repos_tour: "Repos entre les tours" };
 
 /** Bips : un contexte audio ouvert au premier geste (obligatoire sur iPhone), réutilisé ensuite. */
@@ -222,7 +229,7 @@ export function CircuitLive({ seance, circuit }: { seance: SeanceCircuit; circui
           <dl className="grid grid-cols-3 gap-[var(--inline-sm)]">
             {[
               ["Tours", String(circuit.tours)],
-              ["Repos étape", circuit.repos_exercice_s ? formatChrono(circuit.repos_exercice_s) : "—"],
+              ["Repos étape", reposEtapes(circuit)],
               ["Repos tour", circuit.repos_tour_s ? formatChrono(circuit.repos_tour_s) : "—"],
             ].map(([k, v]) => (
               <div key={k} className="kv-stat">

@@ -1161,6 +1161,24 @@ describe("circuit : une séance au minuteur", () => {
     expect(resumeCircuit(circuit)).toBe("2 tours · 2 exercices · ≈ 5 min");
   });
 
+  it("repos réglé étape par étape : il remplace celui du circuit après cette étape seulement, 0 = on enchaîne", () => {
+    const etapes = [
+      { nom: "Corde à sauter", mode: "duree" as const, valeur: 30, repos_s: 0 },
+      { nom: "Pompes", mode: "reps" as const, valeur: 30, repos_s: 45 },
+      { nom: "Burpees", mode: "duree" as const, valeur: 20 },
+      { nom: "Gainage", mode: "duree" as const, valeur: 40, repos_s: 90 },
+    ];
+    const phases = deroulerCircuit({ ...circuit, etapes, tours: 1, preparation_s: 0 });
+    expect(phases.map((p) => `${p.genre}:${p.duree_s ?? `${p.reps} reps`}`)).toEqual([
+      "effort:30",
+      "effort:30 reps",
+      "repos:45",
+      "effort:20",
+      "repos:15",
+      "effort:40",
+    ]);
+  });
+
   it("Tabata : 8 tours de 20 s, 10 s de repos ; un repos de 0 s n'est pas une phase", () => {
     const t = deroulerCircuit(tabata(["Burpees"]));
     expect(t.filter((p) => p.genre === "effort")).toHaveLength(8);

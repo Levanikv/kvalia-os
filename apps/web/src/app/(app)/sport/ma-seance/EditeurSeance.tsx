@@ -248,26 +248,14 @@ export function EditeurSeance({ refs, dates, programmeActif, modele, joursPlanif
 
       <section className="flex flex-col gap-[var(--stack-xs)]">
         <span className="px-[var(--inline-xs)] type-title-sm">Type</span>
-        <div className="flex flex-wrap gap-[var(--inline-sm)]">
+        <div className="bande-jours -mx-5 flex gap-[var(--inline-sm)] overflow-x-auto px-5">
           {TYPES.map(([v, l]) => (
-            <button key={v} type="button" aria-pressed={type === v} onClick={() => setType(v)} className={`kv-chip ${type === v ? "is-on" : ""}`}>
+            <button key={v} type="button" aria-pressed={type === v} onClick={() => setType(v)} className={`kv-chip shrink-0 ${type === v ? "is-on" : ""}`}>
               {l}
             </button>
           ))}
         </div>
       </section>
-
-      <label className="flex flex-col gap-[var(--stack-xs)]">
-        <span className="px-[var(--inline-xs)] type-title-sm">Consignes (facultatif)</span>
-        <textarea
-          value={notes}
-          onChange={(e) => setNotes(e.target.value)}
-          maxLength={500}
-          rows={2}
-          placeholder="Ex. 8 rounds de 3 min, 1 min de repos"
-          className="w-full rounded-[var(--radius-input)] border border-line-default bg-surface-container-default px-[var(--inset-md)] py-[var(--inset-sm)] type-body-md outline-none focus:border-focus-ring"
-        />
-      </label>
 
       {enCircuit ? (
         <EditeurCircuit circuit={circuit} onChange={setCircuit} />
@@ -362,6 +350,18 @@ export function EditeurSeance({ refs, dates, programmeActif, modele, joursPlanif
           </button>
         </section>
       )}
+
+      <label className="flex flex-col gap-[var(--stack-xs)]">
+        <span className="px-[var(--inline-xs)] type-title-sm">Consignes (facultatif)</span>
+        <textarea
+          value={notes}
+          onChange={(e) => setNotes(e.target.value)}
+          maxLength={500}
+          rows={2}
+          placeholder="Ex. 8 rounds de 3 min, 1 min de repos"
+          className="w-full rounded-[var(--radius-input)] border border-line-default bg-surface-container-default px-[var(--inset-md)] py-[var(--inset-sm)] type-body-md outline-none focus:border-focus-ring"
+        />
+      </label>
 
       {/* Bibliothèque */}
       <BottomSheet ouvert={catalogue} onFermer={() => setCatalogue(false)} titre="Ajouter un exercice" pleine module="sport">
