@@ -1,8 +1,9 @@
 import { notFound } from "next/navigation";
-import { dernieresCharges, illustrationPour, parametresSport, poidsActuel, type Realise } from "@kvalia/core";
+import { dernieresCharges, illustrationPour, lireCircuit, parametresSport, poidsActuel, type Realise } from "@kvalia/core";
 import { RealtimeRefresh } from "@/components/RealtimeRefresh";
 import { aujourdhui, session } from "@/lib/session";
 import { demo, chargerSeance, kcalPrevues, libelleFocus, libellePartie, libelleType, nomAffiche, positionProgramme } from "../../lib";
+import { CircuitLive } from "./CircuitLive";
 import { SeanceLive, type ExoVue, type SeanceVue } from "./SeanceLive";
 
 type Props = { params: Promise<{ id: string }> };
@@ -10,13 +11,36 @@ type Props = { params: Promise<{ id: string }> };
 /**
  * Séance (workflow « Home workflow » du Figma) : avant départ (chrono 0:00, « Démarrer »), en cours (chrono, exercice
  * en cours, séries et repos dans la fiche, pause), terminer (exercices ratés → ressenti → fin de séance), résumé
- * quand elle est faite, aperçu en lecture seule pour un autre jour.
+ * quand elle est faite, aperçu en lecture seule pour un autre jour. Une séance en circuit se joue au minuteur
+ * (`CircuitLive`).
  */
 export default async function Page({ params }: Props) {
   const { id } = await params;
   const { supabase, user } = await session();
   const [seance, p] = await Promise.all([chargerSeance(supabase, id), parametresSport(supabase, user.id)]);
   if (!seance) notFound();
+  // Circuit (ADR 0026) : la séance se joue au minuteur, pas en séries à cocher.
+  const circuit = lireCircuit(seance.circuit);
+  if (circuit)
+    return (
+      <>
+        <RealtimeRefresh tables={["seances"]} />
+        <CircuitLive
+          key={seance.id}
+          circuit={circuit}
+          seance={{
+            id: seance.id,
+            titre: seance.titre ?? libelleType(seance.type),
+            etat: seance.etat,
+            jour: seance.jour,
+            estAujourdhui: seance.jour === aujourdhui(),
+            duree_min: seance.duree_min,
+            kcal: Number(seance.kcal ?? 0),
+            notes: seance.notes,
+          }}
+        />
+      </>
+    );
   const [{ poids }, dernieres, { data: prog }, { count: avant }] = await Promise.all([
     poidsActuel(supabase, user.id, p),
     dernieresCharges(

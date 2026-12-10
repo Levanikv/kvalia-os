@@ -1051,6 +1051,7 @@ export type Database = {
       }
       modeles_seance: {
         Row: {
+          circuit: Json | null
           created_at: string
           id: string
           nom: string
@@ -1060,6 +1061,7 @@ export type Database = {
           user_id: string
         }
         Insert: {
+          circuit?: Json | null
           created_at?: string
           id?: string
           nom: string
@@ -1069,6 +1071,7 @@ export type Database = {
           user_id: string
         }
         Update: {
+          circuit?: Json | null
           created_at?: string
           id?: string
           nom?: string
@@ -1613,6 +1616,7 @@ export type Database = {
       seances: {
         Row: {
           bloc: number | null
+          circuit: Json | null
           created_at: string
           debut_le: string | null
           duree_min: number | null
@@ -1636,6 +1640,7 @@ export type Database = {
         }
         Insert: {
           bloc?: number | null
+          circuit?: Json | null
           created_at?: string
           debut_le?: string | null
           duree_min?: number | null
@@ -1659,6 +1664,7 @@ export type Database = {
         }
         Update: {
           bloc?: number | null
+          circuit?: Json | null
           created_at?: string
           debut_le?: string | null
           duree_min?: number | null

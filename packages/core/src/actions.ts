@@ -430,6 +430,7 @@ export async function executer<T extends ToolName>(nom: T, entree: ToolInput<T>,
         notes: m.notes,
         jours_semaine: params.seances_perso.filter((x) => x.modele_id === m.id).map((x) => x.jour),
         exercices: m.exercices.map(({ ordre: _o, ...x }) => x),
+        circuit: m.circuit,
       })) as ToolOutput<T>;
     }
 

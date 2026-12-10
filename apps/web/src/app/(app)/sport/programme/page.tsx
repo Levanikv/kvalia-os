@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@kvalia/core";
-import { chargerModeles, dureeModele, listerDefis, parametresSport } from "@kvalia/core";
+import { chargerModeles, listerDefis, mesureModele, parametresSport, type ModeleSeance } from "@kvalia/core";
 import { Icon } from "@/components/Icon";
 import { ModuleFrame } from "@/components/ModuleFrame";
 import { RealtimeRefresh } from "@/components/RealtimeRefresh";
@@ -354,13 +354,7 @@ function BoutonCreerSeance() {
 const NOMS_JOURS = ["dim.", "lun.", "mar.", "mer.", "jeu.", "ven.", "sam."];
 
 /** « Mes séances » : séances perso enregistrées (et où elles sont au programme), créer une séance. */
-function MesSeances({
-  modeles,
-  perso,
-}: {
-  modeles: Array<{ id: string; nom: string; exercices: Array<{ series: number; repos_s: number }> }>;
-  perso: Array<{ jour: number; modele_id: string }>;
-}) {
+function MesSeances({ modeles, perso }: { modeles: ModeleSeance[]; perso: Array<{ jour: number; modele_id: string }> }) {
   return (
     <section className="flex flex-col gap-[var(--stack-sm)]" aria-label="Mes séances">
       <p className="px-[var(--inline-xs)] type-body-sm text-fg-secondary">
@@ -392,7 +386,11 @@ function MesSeances({
                   <span className="min-w-0 flex-1">
                     <span className="block truncate type-title-sm">{m.nom}</span>
                     <span className="block kv-mono">
-                      {m.exercices.length ? `${m.exercices.length} exercices · ≈ ${dureeModele(m.exercices)} min` : "Au chrono"}
+                      {m.circuit
+                        ? `Circuit · ${mesureModele(m).nb} étapes · ≈ ${mesureModele(m).duree} min`
+                        : m.exercices.length
+                          ? `${m.exercices.length} exercices · ≈ ${mesureModele(m).duree} min`
+                          : "Au chrono"}
                       {jours.length ? ` · chaque ${jours.join(", ")}` : ""}
                     </span>
                   </span>

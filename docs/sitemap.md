@@ -29,7 +29,8 @@ Source de vérité pour le routing de `apps/web`. Une mini-app = un module = un 
 │   │                                 Sans programme à suivre (mode mes séances) : ticket « On s'entraîne ? » → /sport/aujourdhui ;
 │   │                                 jour de repos d'un programme : lien « Ou lancer une de mes séances »
 │   │                                 Plusieurs séances par jour possibles (muscu + boxe) · ?jour=YYYY-MM-DD pour un autre jour
-│   ├── /sport/seance/[id]            Séance (plein écran, « Home workflow ») : avant départ (chrono 0:00, Démarrer),
+│   ├── /sport/seance/[id]            Séance en circuit → minuteur plein écran (compte à rebours ou reps + « Fait », tour, chrono de
+│   │                                 séance, bips, pause / précédent / suivant). Sinon : séance (plein écran, « Home workflow ») : avant départ (chrono 0:00, Démarrer),
 │   │                                 en cours (chrono, pause au tap, exercice en cours, fiche : séries Faite/En cours/
 │   │                                 À faire, minuteur de repos, charge du jour, historique, remplacer), vidéo en feuille (16:9, hauteur du contenu),
 │   │                                 quitter (le chrono continue), Terminer → exercices ratés → ressenti ; lecture seule
@@ -56,7 +57,8 @@ Source de vérité pour le routing de `apps/web`. Une mini-app = un module = un 
 │   │                                 semaines, premier jour → creer_programme. Rien n'est généré (ADR 0022)
 │   ├── /sport/programme/modifier     Modifier le programme actif (plein écran) : nom, semaine type, nombre de semaines, à partir
 │   │                                 de quand ; « Arrêter ce programme »
-│   ├── /sport/ma-seance/nouvelle     Créer une séance perso (plein écran) : nom, type, consignes, exercices (bibliothèque), séries,
+│   ├── /sport/ma-seance/nouvelle     Créer une séance perso (plein écran) : nom, format — Séries ou **Circuit au minuteur** (étapes au
+│   │                                 temps ou aux reps, tours, repos entre étapes et entre tours, « Tabata » — ADR 0026) —, type, consignes, exercices (bibliothèque), séries,
 │   │                                 reps, repos, charge, ordre (boxe, cardio, HIIT : possible sans exercices)
 │   ├── /sport/ma-seance/[id]         Ma séance : modifier, « Au programme » (chaque semaine un jour ou une fois), supprimer
 │   └── /sport/historique             Séances faites par mois (kcal, durée, ressenti) — ouvert depuis Programme › Plan et les records

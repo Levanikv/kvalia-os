@@ -8,6 +8,7 @@
 import { z } from "zod";
 import type { KvaliaClient } from "./supabase";
 import { aujourdhuiIso, decalerJour } from "./dates";
+import { Circuit, dureeCircuit } from "./circuit";
 import type { Tables } from "./database.types";
 import { normaliser } from "./aliments";
 
@@ -648,29 +649,39 @@ export const ModeleSeanceEntree = z.object({
   nom: z.string().trim().min(1).max(60),
   type: z.enum(["full", "upper", "lower", "push", "pull", "legs", "hiit", "cardio", "maison", "boxe"]).default("full"),
   notes: z.string().max(500).nullable().optional(),
-  /** Au moins un exercice, sauf pour une séance sans exercices à cocher (boxe, cardio, HIIT) : on la chronomètre. */
-  exercices: z.array(ExerciceModele).max(20),
+  /** Au moins un exercice, sauf pour une séance sans exercices à cocher (boxe, cardio, HIIT) ou un circuit. */
+  exercices: z.array(ExerciceModele).max(20).default([]),
+  /** Circuit à jouer au minuteur (étapes au temps ou aux répétitions, tours, repos) ; absent = séance classique. */
+  circuit: Circuit.nullable().optional(),
 });
 /** Types de séance qui peuvent ne pas avoir d'exercices (consigne dans les notes, durée au chrono). */
 const SANS_EXERCICES = new Set(["boxe", "cardio", "hiit"]);
 function validerModele(brut: ModeleSeanceEntree) {
   const e = ModeleSeanceEntree.parse(brut);
+  if (e.circuit) return { ...e, exercices: [] };
   if (!e.exercices.length && !SANS_EXERCICES.has(e.type)) throw new Error("Ajoute au moins un exercice à la séance.");
   return e;
 }
-export type ModeleSeanceEntree = z.infer<typeof ModeleSeanceEntree>;
+export type ModeleSeanceEntree = z.input<typeof ModeleSeanceEntree>;
 export type ModeleSeance = {
   id: string;
   nom: string;
   type: Tables<"seances">["type"];
   notes: string | null;
+  circuit: Circuit | null;
   exercices: Array<{ exercice_id: string; ordre: number; series: number; reps: string; repos_s: number; charge_kg: number | null }>;
 };
+
+/** Le circuit d'une ligne de la base (jsonb), ou `null` s'il est absent ou illisible. */
+export function lireCircuit(brut: unknown): Circuit | null {
+  const r = Circuit.safeParse(brut);
+  return r.success ? r.data : null;
+}
 
 /** Modèles de l'utilisateur (tous, ou ceux listés), avec leurs exercices dans l'ordre. */
 export async function chargerModeles(db: KvaliaClient, userId: string, ids?: string[]): Promise<Record<string, ModeleSeance>> {
   if (ids && ids.length === 0) return {};
-  let q = db.from("modeles_seance").select("id, nom, type, notes").eq("user_id", userId);
+  let q = db.from("modeles_seance").select("id, nom, type, notes, circuit").eq("user_id", userId);
   if (ids) q = q.in("id", [...new Set(ids)]);
   const { data: modeles, error } = await q.order("created_at");
   if (error) throw error;
@@ -688,6 +699,7 @@ export async function chargerModeles(db: KvaliaClient, userId: string, ids?: str
   for (const m of modeles)
     out[m.id] = {
       ...m,
+      circuit: lireCircuit(m.circuit),
       exercices: (exos ?? [])
         .filter((e) => e.modele_id === m.id)
         .sort((a, b) => a.ordre - b.ordre)
@@ -709,6 +721,12 @@ export function dureeModele(exos: Array<{ series: number; repos_s: number }>, ef
   return Math.round((ECHAUFFEMENT_S + s + exos.length * TRANSITION_S) / 60);
 }
 
+/** Taille d'une séance perso pour l'afficher : nombre d'exercices (ou d'étapes d'un circuit) et durée estimée en minutes. */
+export function mesureModele(m: Pick<ModeleSeance, "exercices" | "circuit">, effortS?: number): { nb: number; duree: number } {
+  if (m.circuit) return { nb: m.circuit.etapes.length, duree: Math.max(1, Math.round(dureeCircuit(m.circuit) / 60)) };
+  return { nb: m.exercices.length, duree: dureeModele(m.exercices, effortS) };
+}
+
 /** Lignes d'exercices d'une séance tirée d'un modèle, et sa durée estimée (celle des réglages s'il n'a pas d'exercices). */
 function instancierModele(m: ModeleSeance, refs: Map<string, Ref>, params: ParametresSport) {
   const exos = m.exercices.map(
@@ -724,10 +742,12 @@ function instancierModele(m: ModeleSeance, refs: Map<string, Ref>, params: Param
         _met: Number(refs.get(e.exercice_id)?.met ?? 5),
       }) as Record<string, unknown>,
   );
+  // Un circuit dure ce que disent ses étapes, ses tours et ses repos.
+  if (m.circuit) return { exos: [], duree_min: Math.max(1, Math.round(dureeCircuit(m.circuit) / 60)) };
   return { exos, duree_min: m.exercices.length ? dureeModele(m.exercices, params.effort_s_par_serie) : params.duree_min };
 }
 
-async function ecrireExercicesModele(db: KvaliaClient, userId: string, modeleId: string, exercices: ModeleSeanceEntree["exercices"]) {
+async function ecrireExercicesModele(db: KvaliaClient, userId: string, modeleId: string, exercices: z.infer<typeof ModeleSeanceEntree>["exercices"]) {
   const { error: errSuppr } = await db.from("modeles_seance_exercices").delete().eq("modele_id", modeleId).eq("user_id", userId);
   if (errSuppr) throw errSuppr;
   if (!exercices.length) return;
@@ -751,12 +771,17 @@ export async function creerModeleSeance(db: KvaliaClient, userId: string, brut: 
   const e = validerModele(brut);
   const { data, error } = await db
     .from("modeles_seance")
-    .insert({ user_id: userId, nom: e.nom, type: e.type, notes: e.notes ?? null })
+    .insert({ user_id: userId, nom: e.nom, type: e.type, notes: e.notes ?? null, circuit: e.circuit ?? null })
     .select("id")
     .single();
   if (error) throw error;
   await ecrireExercicesModele(db, userId, data.id, e.exercices);
-  return { id: data.id, nom: e.nom, nb_exercices: e.exercices.length, duree_min: dureeModele(e.exercices) };
+  return {
+    id: data.id,
+    nom: e.nom,
+    nb_exercices: e.circuit ? e.circuit.etapes.length : e.exercices.length,
+    duree_min: e.circuit ? Math.max(1, Math.round(dureeCircuit(e.circuit) / 60)) : dureeModele(e.exercices),
+  };
 }
 
 /**
@@ -772,7 +797,7 @@ export async function modifierModeleSeance(db: KvaliaClient, userId: string, id:
     throw new Error("Cette séance est dans ta semaine type : retire-la du programme avant de la passer de la salle à la boxe (ou l'inverse).");
   const { error } = await db
     .from("modeles_seance")
-    .update({ nom: e.nom, type: e.type, notes: e.notes ?? null, updated_at: new Date().toISOString() })
+    .update({ nom: e.nom, type: e.type, notes: e.notes ?? null, circuit: e.circuit ?? null, updated_at: new Date().toISOString() })
     .eq("id", id)
     .eq("user_id", userId);
   if (error) throw error;
@@ -789,11 +814,14 @@ export async function modifierModeleSeance(db: KvaliaClient, userId: string, id:
     );
     for (const se of aVenir) {
       const inst = instancierModele(modele, refs, params);
-      await db.from("seances").update({ titre: modele.nom, type: modele.type, duree_min: inst.duree_min, notes: modele.notes }).eq("id", se.id);
+      await db
+        .from("seances")
+        .update({ titre: modele.nom, type: modele.type, duree_min: inst.duree_min, notes: modele.notes, circuit: modele.circuit })
+        .eq("id", se.id);
       await remplacerExercicesSeance(db, userId, se.id, inst.exos, poids);
     }
   }
-  return { id, nom: e.nom, nb_exercices: e.exercices.length, seances_mises_a_jour: aVenir?.length ?? 0 };
+  return { id, nom: e.nom, nb_exercices: e.circuit ? e.circuit.etapes.length : e.exercices.length, seances_mises_a_jour: aVenir?.length ?? 0 };
 }
 
 /**
@@ -932,6 +960,7 @@ export async function planifierModeleSeance(
       etat: "prevue",
       semaine: dansProg ? Math.floor((new Date(e.date).getTime() - new Date(dansProg.debut).getTime()) / (7 * 86400000)) + 1 : null,
       notes: modele.notes,
+      circuit: modele.circuit,
     })
     .select("id")
     .single();
@@ -969,9 +998,10 @@ export async function annulerSeanceLibre(db: KvaliaClient, userId: string, seanc
  * séance perso réutilisable, et la séance y est rattachée. Déjà rattachée → on rend la séance perso existante.
  */
 export async function enregistrerSeanceFavorite(db: KvaliaClient, userId: string, seanceId: string, nom?: string) {
-  const { data: se, error } = await db.from("seances").select("id, titre, type, modele_id").eq("id", seanceId).eq("user_id", userId).maybeSingle();
+  const { data: se, error } = await db.from("seances").select("id, titre, type, modele_id, circuit").eq("id", seanceId).eq("user_id", userId).maybeSingle();
   if (error) throw error;
   if (!se) throw new Error("Séance introuvable.");
+  const circuit = lireCircuit(se.circuit);
   if (se.modele_id) {
     const existant = (await chargerModeles(db, userId, [se.modele_id]))[se.modele_id];
     if (existant) return { modele_id: existant.id, nom: existant.nom, nb_exercices: existant.exercices.length, deja: true };
@@ -982,12 +1012,13 @@ export async function enregistrerSeanceFavorite(db: KvaliaClient, userId: string
     .eq("seance_id", seanceId)
     .eq("user_id", userId);
   if (errExos) throw errExos;
-  if (!exos?.length) throw new Error("Cette séance n'a pas d'exercices à garder.");
+  if (!exos?.length && !circuit) throw new Error("Cette séance n'a pas d'exercices à garder.");
   const type = ModeleSeanceEntree.shape.type.safeParse(se.type);
   const r = await creerModeleSeance(db, userId, {
     nom: (nom ?? se.titre ?? "Ma séance").trim().slice(0, 60) || "Ma séance",
     type: type.success ? type.data : "full",
-    exercices: [...exos]
+    circuit,
+    exercices: [...(exos ?? [])]
       .sort((a, b) => a.ordre - b.ordre)
       .map((x) => ({
         exercice_id: x.exercice_id,
@@ -1148,6 +1179,7 @@ async function poserSeances(
           etat: "prevue",
           semaine: s + 1,
           notes: m.notes,
+          circuit: m.circuit,
         });
         exosParSeance.push(inst.exos);
       }

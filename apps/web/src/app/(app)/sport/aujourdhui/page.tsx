@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { chargerModeles, dureeModele, parametresSport } from "@kvalia/core";
+import { chargerModeles, mesureModele, parametresSport } from "@kvalia/core";
 import { aujourdhui, session } from "@/lib/session";
 import { ChoixSeance } from "./ChoixSeance";
 
@@ -29,8 +29,7 @@ export default async function Page() {
       modeles={Object.values(modeles).map((m) => ({
         id: m.id,
         nom: m.nom,
-        nb: m.exercices.length,
-        duree: dureeModele(m.exercices, params.effort_s_par_serie),
+        ...mesureModele(m, params.effort_s_par_serie),
       }))}
       auProgramme={prevue?.programme_id ? { id: prevue.id, titre: prevue.titre ?? "Séance" } : null}
       proposition={prevue && !prevue.programme_id ? { id: prevue.id, titre: prevue.titre ?? "Séance" } : null}

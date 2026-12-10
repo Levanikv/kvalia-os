@@ -18,7 +18,7 @@ export default async function Page({ params }: Props) {
       refs={d.refs}
       dates={d.dates}
       programmeActif={d.programmeActif}
-      modele={{ id: m.id, nom: m.nom, type: m.type, notes: m.notes, exercices: m.exercices }}
+      modele={{ id: m.id, nom: m.nom, type: m.type, notes: m.notes, exercices: m.exercices, circuit: m.circuit }}
       joursPlanifies={reglages.seances_perso.filter((x) => x.modele_id === id).map((x) => x.jour)}
     />
   );

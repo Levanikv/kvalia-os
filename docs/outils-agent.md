@@ -366,17 +366,18 @@ Liste les séances de l'utilisateur (« Mes séances ») : nom, type, exercices 
 - (aucune)
 
 **Sortie**
-- liste de objet { id, nom, type, notes, jours_semaine, exercices }
+- liste de objet { id, nom, type, notes, jours_semaine, exercices, circuit }
 
 ## `creer_seance_perso`
 
-Crée une séance réutilisable (« Mes séances ») telle que l'utilisateur la décrit : nom, type (full, upper, lower, push, pull, legs, hiit, cardio, maison, boxe) et exercices du référentiel dans l'ordre (séries, reps, repos en s, charge facultative) — les `exercice_id` viennent de chercher_exercice. Une séance de boxe, de cardio ou de HIIT peut ne pas avoir d'exercices (consigne dans `notes`, durée au chrono). Ne rien inventer : demander ce qui manque. Elle n'est pas planifiée : pour la poser, creer_programme (semaine type) ou planifier_seance_perso.
+Crée une séance réutilisable (« Mes séances ») telle que l'utilisateur la décrit : nom, type (full, upper, lower, push, pull, legs, hiit, cardio, maison, boxe) et exercices du référentiel dans l'ordre (séries, reps, repos en s, charge facultative) — les `exercice_id` viennent de chercher_exercice. Une séance de boxe, de cardio ou de HIIT peut ne pas avoir d'exercices (consigne dans `notes`, durée au chrono). Pour un **circuit** (HIIT, Tabata, enchaînement au minuteur), passer `circuit` au lieu d'`exercices` : `etapes` (nom, `mode` « duree » en secondes ou « reps », `valeur`), `tours`, `repos_exercice_s`, `repos_tour_s` — ex. corde à sauter 30 s puis 30 pompes, 4 tours, 15 s entre les étapes, 60 s entre les tours ; un Tabata = 8 tours de 20 s avec 10 s de repos. Ne rien inventer : demander ce qui manque. Elle n'est pas planifiée : pour la poser, creer_programme (semaine type) ou planifier_seance_perso.
 
 **Entrée**
 - `nom` : string (trim)
 - `type` : `full` · `upper` · `lower` · `push` · `pull` · `legs` · `hiit` · `cardio` · `maison` · `boxe` — défaut `"full"`
 - `notes` : string | null (optionnel)
-- `exercices` : liste de objet { exercice_id, series, reps, repos_s, charge_kg }
+- `exercices` : liste de objet { exercice_id, series, reps, repos_s, charge_kg } — défaut `[]`
+- `circuit` : objet { etapes, tours, repos_exercice_s, repos_tour_s, preparation_s } | null (optionnel)
 
 **Sortie**
 - `id` : string (uuid)
@@ -392,7 +393,8 @@ Modifie une séance personnalisée (remplace nom, type et toute la liste d'exerc
 - `nom` : string (trim)
 - `type` : `full` · `upper` · `lower` · `push` · `pull` · `legs` · `hiit` · `cardio` · `maison` · `boxe` — défaut `"full"`
 - `notes` : string | null (optionnel)
-- `exercices` : liste de objet { exercice_id, series, reps, repos_s, charge_kg }
+- `exercices` : liste de objet { exercice_id, series, reps, repos_s, charge_kg } — défaut `[]`
+- `circuit` : objet { etapes, tours, repos_exercice_s, repos_tour_s, preparation_s } | null (optionnel)
 - `id` : string (uuid)
 
 **Sortie**

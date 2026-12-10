@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  enregistrerSeanceFavorite,
   activitesRecentes,
   ajouterActivite,
   annulerSeanceLibre,
@@ -46,6 +47,7 @@ import {
   volumeSeance,
 } from "../src/sport";
 import { executer } from "../src/actions";
+import { deroulerCircuit, dureeCircuit, resumeCircuit, tabata } from "../src/circuit";
 import { USER, exercicesRef, fausseDb } from "./fausse-db";
 
 const refs = exercicesRef();
@@ -1120,5 +1122,83 @@ describe("activité en plus du programme", () => {
 
   it("pas à l'avance", async () => {
     await expect(ajouterActivite(vide(), USER, { nom: "Course à pied", duree_min: 30, jour: "2026-12-06" })).rejects.toThrow("pas à l'avance");
+  });
+});
+
+describe("circuit : une séance au minuteur", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-10T09:00:00Z"));
+  });
+  afterEach(() => vi.useRealTimers());
+  // Corde à sauter 30 s puis 30 pompes, 2 tours, 15 s entre les étapes, 60 s entre les tours.
+  const circuit = {
+    etapes: [
+      { nom: "Corde à sauter", mode: "duree" as const, valeur: 30 },
+      { nom: "Pompes", mode: "reps" as const, valeur: 30 },
+    ],
+    tours: 2,
+    repos_exercice_s: 15,
+    repos_tour_s: 60,
+    preparation_s: 10,
+  };
+
+  it("se déroule phase après phase : préparation, efforts, repos entre étapes, repos entre tours, rien après la dernière", () => {
+    const phases = deroulerCircuit(circuit);
+    expect(phases.map((p) => `${p.genre}:${p.nom}:${p.duree_s ?? `${p.reps} reps`}`)).toEqual([
+      "preparation:Corde à sauter:10",
+      "effort:Corde à sauter:30",
+      "repos:Pompes:15",
+      "effort:Pompes:30 reps",
+      "repos_tour:Corde à sauter:60",
+      "effort:Corde à sauter:30",
+      "repos:Pompes:15",
+      "effort:Pompes:30 reps",
+    ]);
+    expect(phases.filter((p) => p.genre === "effort").map((p) => p.tour)).toEqual([1, 1, 2, 2]);
+    // 10 + 2 × (30 + 15 + 30 reps × 2,5 s) + 60
+    expect(dureeCircuit(circuit)).toBe(310);
+    expect(resumeCircuit(circuit)).toBe("2 tours · 2 exercices · ≈ 5 min");
+  });
+
+  it("Tabata : 8 tours de 20 s, 10 s de repos ; un repos de 0 s n'est pas une phase", () => {
+    const t = deroulerCircuit(tabata(["Burpees"]));
+    expect(t.filter((p) => p.genre === "effort")).toHaveLength(8);
+    expect(t.filter((p) => p.genre === "repos_tour").every((p) => p.duree_s === 10)).toBe(true);
+    expect(dureeCircuit(tabata())).toBe(10 + 8 * 20 + 7 * 10);
+    expect(deroulerCircuit({ ...circuit, repos_exercice_s: 0, preparation_s: 0 }).map((p) => p.genre)).toEqual([
+      "effort",
+      "effort",
+      "repos_tour",
+      "effort",
+      "effort",
+    ]);
+  });
+
+  it("séance perso en circuit : sans exercices à cocher, posée avec son circuit et sa durée, gardée en favori", async () => {
+    const db = fausseDb({
+      exercices_ref: [],
+      programmes: [],
+      seances: [],
+      exercices_seance: [],
+      modeles_seance: [],
+      modeles_seance_exercices: [],
+      pesees: [],
+      profils: [{ id: USER, reglages: {} }],
+    });
+    const m = await executer("creer_seance_perso", { nom: "Circuit A", type: "hiit", circuit }, { db, userId: USER });
+    expect(m).toMatchObject({ nom: "Circuit A", nb_exercices: 2, duree_min: 5 });
+    expect((await chargerModeles(db, USER, [m.id]))[m.id].circuit).toMatchObject({ tours: 2, repos_tour_s: 60 });
+    const r = await planifierModeleSeance(db, USER, { modele_id: m.id, date: "2026-12-10" });
+    const seance = db.tables.seances.find((x: any) => x.id === (r as any).seance_id);
+    expect(seance).toMatchObject({ titre: "Circuit A", type: "hiit", duree_min: 5, etat: "prevue" });
+    expect(seance.circuit.etapes.map((e: any) => e.nom)).toEqual(["Corde à sauter", "Pompes"]);
+    expect(db.tables.exercices_seance).toHaveLength(0);
+    // Une séance en circuit sans modèle se garde aussi dans Mes séances.
+    seance.modele_id = null;
+    const f = await enregistrerSeanceFavorite(db, USER, seance.id, "Circuit B");
+    expect((await chargerModeles(db, USER, [f.modele_id]))[f.modele_id].circuit?.etapes).toHaveLength(2);
+    // Une séance classique sans exercice reste refusée.
+    await expect(executer("creer_seance_perso", { nom: "Vide", type: "push" }, { db, userId: USER })).rejects.toThrow("au moins un exercice");
   });
 });

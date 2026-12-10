@@ -5,6 +5,7 @@
  */
 import { z } from "zod";
 import { Ligne, Priorite, Tache, VueJour } from "./schemas";
+import { Circuit } from "./circuit";
 import {
   EntreeActivite,
   DeplacementSeance,
@@ -410,13 +411,14 @@ export const tools = {
         notes: z.string().nullable(),
         jours_semaine: z.array(z.number()),
         exercices: z.array(z.object({ exercice_id: z.string(), series: z.number(), reps: z.string(), repos_s: z.number(), charge_kg: z.number().nullable() })),
+        circuit: Circuit.nullable().describe("Circuit au minuteur, ou null pour une séance classique"),
       }),
     ),
   },
 
   creer_seance_perso: {
     description:
-      "Crée une séance réutilisable (« Mes séances ») telle que l'utilisateur la décrit : nom, type (full, upper, lower, push, pull, legs, hiit, cardio, maison, boxe) et exercices du référentiel dans l'ordre (séries, reps, repos en s, charge facultative) — les `exercice_id` viennent de chercher_exercice. Une séance de boxe, de cardio ou de HIIT peut ne pas avoir d'exercices (consigne dans `notes`, durée au chrono). Ne rien inventer : demander ce qui manque. Elle n'est pas planifiée : pour la poser, creer_programme (semaine type) ou planifier_seance_perso.",
+      "Crée une séance réutilisable (« Mes séances ») telle que l'utilisateur la décrit : nom, type (full, upper, lower, push, pull, legs, hiit, cardio, maison, boxe) et exercices du référentiel dans l'ordre (séries, reps, repos en s, charge facultative) — les `exercice_id` viennent de chercher_exercice. Une séance de boxe, de cardio ou de HIIT peut ne pas avoir d'exercices (consigne dans `notes`, durée au chrono). Pour un **circuit** (HIIT, Tabata, enchaînement au minuteur), passer `circuit` au lieu d'`exercices` : `etapes` (nom, `mode` « duree » en secondes ou « reps », `valeur`), `tours`, `repos_exercice_s`, `repos_tour_s` — ex. corde à sauter 30 s puis 30 pompes, 4 tours, 15 s entre les étapes, 60 s entre les tours ; un Tabata = 8 tours de 20 s avec 10 s de repos. Ne rien inventer : demander ce qui manque. Elle n'est pas planifiée : pour la poser, creer_programme (semaine type) ou planifier_seance_perso.",
     input: ModeleSeanceEntree,
     output: z.object({ id: z.string().uuid(), nom: z.string(), nb_exercices: z.number(), duree_min: z.number() }),
   },

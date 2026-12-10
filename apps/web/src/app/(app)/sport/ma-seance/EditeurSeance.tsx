@@ -1,14 +1,16 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useCallback, useMemo, useState, useTransition } from "react";
-import { dureeModele } from "@kvalia/core";
+import { dureeModele, resumeCircuit, type Circuit } from "@kvalia/core";
 import { BottomSheet } from "@/components/BottomSheet";
 import { Icon } from "@/components/Icon";
+import { Segments } from "@/components/Segments";
 import { Toast } from "@/components/Toast";
 import { ChoixDate } from "@/components/kv/ChoixDate";
 import { EcranPlein } from "@/components/kv/EcranPlein";
 import { creerSeancePersoAction, modifierSeancePersoAction, planifierSeancePersoAction, supprimerSeancePersoAction } from "../actions";
 import { formatChrono } from "../lib";
+import { CIRCUIT_VIDE, EditeurCircuit } from "./EditeurCircuit";
 
 type Ref = { id: string; nom: string; partie: string; partieCle: string; equipement: string | null; image: string | null };
 type Exo = { exercice_id: string; series: number; reps: string; repos_s: number; charge_kg: number | null };
@@ -16,7 +18,7 @@ type Props = {
   refs: Ref[];
   dates: { aujourdhui: string; lundi: string };
   programmeActif: boolean;
-  modele?: { id: string; nom: string; type: string; notes: string | null; exercices: Exo[] };
+  modele?: { id: string; nom: string; type: string; notes: string | null; exercices: Exo[]; circuit?: Circuit | null };
   joursPlanifies?: number[];
 };
 
@@ -46,7 +48,9 @@ const JOURS = [
 const NOMS_JOURS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
 
 /**
- * Éditeur d'une séance perso : nom, type, exercices (du référentiel) avec séries, reps, repos et charge, ordre.
+ * Éditeur d'une séance perso : nom, type, puis son format — **Séries** (exercices du référentiel avec séries, reps,
+ * repos et charge, dans l'ordre) ou **Circuit** (étapes au temps ou aux répétitions, tours, repos : `EditeurCircuit`,
+ * joué au minuteur).
  * Une séance enregistrée se met au programme (chaque semaine un jour, ou une fois à une date) ou se supprime.
  */
 export function EditeurSeance({ refs, dates, programmeActif, modele, joursPlanifies = [] }: Props) {
@@ -58,6 +62,9 @@ export function EditeurSeance({ refs, dates, programmeActif, modele, joursPlanif
   const [exos, setExos] = useState<Exo[]>(
     modele?.exercices.map(({ exercice_id, series, reps, repos_s, charge_kg }) => ({ exercice_id, series, reps, repos_s, charge_kg })) ?? [],
   );
+  const [circuit, setCircuit] = useState<Circuit>(modele?.circuit ?? CIRCUIT_VIDE);
+  const [format, setFormat] = useState<"series" | "circuit">(modele?.circuit ? "circuit" : "series");
+  const enCircuit = format === "circuit";
   const [catalogue, setCatalogue] = useState(false);
   const [recherche, setRecherche] = useState("");
   const [partie, setPartie] = useState<string | null>(null);
@@ -94,7 +101,9 @@ export function EditeurSeance({ refs, dates, programmeActif, modele, joursPlanif
       .slice(0, 60);
   }, [refs, recherche, partie]);
   const duree = exos.length ? dureeModele(exos) : 0;
-  const valide = nom.trim().length > 0 && (exos.length > 0 || SANS_EXERCICES.includes(type));
+  const valide =
+    nom.trim().length > 0 &&
+    (enCircuit ? circuit.etapes.length > 0 && circuit.etapes.every((e) => e.nom.trim()) : exos.length > 0 || SANS_EXERCICES.includes(type));
 
   function maj(i: number, p: Partial<Exo>) {
     setExos((xs) => xs.map((x, k) => (k === i ? { ...x, ...p } : x)));
@@ -112,7 +121,15 @@ export function EditeurSeance({ refs, dates, programmeActif, modele, joursPlanif
   function enregistrer() {
     setOccupe(true);
     setErreur(null);
-    const entree = { nom: nom.trim(), type, notes: notes.trim() || null, exercices: exos };
+    const entree = enCircuit
+      ? {
+          nom: nom.trim(),
+          type,
+          notes: notes.trim() || null,
+          exercices: [],
+          circuit: { ...circuit, etapes: circuit.etapes.map((e) => ({ ...e, nom: e.nom.trim() })) },
+        }
+      : { nom: nom.trim(), type, notes: notes.trim() || null, exercices: exos, circuit: null };
     start(async () => {
       if (modele) {
         const r = await modifierSeancePersoAction(modele.id, entree);
@@ -174,9 +191,13 @@ export function EditeurSeance({ refs, dates, programmeActif, modele, joursPlanif
       surTitre={modele ? "Ma séance" : "Nouvelle séance"}
       titre={nom.trim() || (modele ? modele.nom : "Ma séance")}
       sousTitre={
-        exos.length
-          ? `${exos.length} exercice${exos.length > 1 ? "s" : ""} · ≈ ${duree} min${joursPlanifies.length ? ` · chaque ${joursPlanifies.map((j) => NOMS_JOURS[j]).join(", ")}` : ""}`
-          : "Ajoute tes exercices, dans l’ordre."
+        enCircuit
+          ? circuit.etapes.length
+            ? resumeCircuit(circuit)
+            : "Ajoute les étapes du circuit, dans l’ordre."
+          : exos.length
+            ? `${exos.length} exercice${exos.length > 1 ? "s" : ""} · ≈ ${duree} min${joursPlanifies.length ? ` · chaque ${joursPlanifies.map((j) => NOMS_JOURS[j]).join(", ")}` : ""}`
+            : "Ajoute tes exercices, dans l’ordre."
       }
       action={
         modele ? (
@@ -211,6 +232,20 @@ export function EditeurSeance({ refs, dates, programmeActif, modele, joursPlanif
         />
       </label>
 
+      <Segments
+        items={[
+          { cle: "series", label: "Séries" },
+          { cle: "circuit", label: "Circuit · minuteur" },
+        ]}
+        actif={format}
+        label="Format de la séance"
+        onChoisir={(f) => {
+          setFormat(f);
+          // Un circuit est par défaut une séance HIIT (calories au chrono) ; on peut changer le type ensuite.
+          if (f === "circuit" && !SANS_EXERCICES.includes(type) && type !== "maison") setType("hiit");
+        }}
+      />
+
       <section className="flex flex-col gap-[var(--stack-xs)]">
         <span className="px-[var(--inline-xs)] type-title-sm">Type</span>
         <div className="flex flex-wrap gap-[var(--inline-sm)]">
@@ -234,95 +269,99 @@ export function EditeurSeance({ refs, dates, programmeActif, modele, joursPlanif
         />
       </label>
 
-      <section className="flex flex-col gap-[var(--stack-sm)]">
-        <div className="flex items-baseline justify-between px-[var(--inline-xs)]">
-          <h2 className="type-title-lg">Exercices</h2>
-          {exos.length > 0 && <span className="kv-mono">≈ {duree} min</span>}
-        </div>
-        {exos.length === 0 && (
-          <p className="rounded-[var(--radius-card)] border border-dashed border-line-strong p-[var(--inset-lg)] text-center type-body-sm text-fg-secondary">
-            {SANS_EXERCICES.includes(type)
-              ? "Pas d’exercice : la séance se fera au chrono. Tu peux aussi en ajouter depuis la bibliothèque."
-              : "Pas encore d’exercice. Ajoute-les depuis la bibliothèque."}
-          </p>
-        )}
-        <ol className="flex flex-col gap-[var(--stack-sm)]">
-          {exos.map((e, i) => {
-            const r = parId.get(e.exercice_id);
-            return (
-              <li
-                key={`${e.exercice_id}-${i}`}
-                className="flex flex-col gap-[var(--stack-sm)] rounded-[var(--radius-tile)] border border-line-subtle bg-surface-container-default p-[var(--inset-sm)]"
-              >
-                <div className="flex items-center gap-[var(--inline-md)]">
-                  <span className="kv-exo-thumb !h-12 !w-12" style={r?.image ? { backgroundImage: `url(${r.image})` } : undefined} aria-hidden />
-                  <span className="min-w-0 flex-1">
-                    <span className="kv-exo-cap">
-                      {String(i + 1).padStart(2, "0")} · {r?.partie}
+      {enCircuit ? (
+        <EditeurCircuit circuit={circuit} onChange={setCircuit} />
+      ) : (
+        <section className="flex flex-col gap-[var(--stack-sm)]">
+          <div className="flex items-baseline justify-between px-[var(--inline-xs)]">
+            <h2 className="type-title-lg">Exercices</h2>
+            {exos.length > 0 && <span className="kv-mono">≈ {duree} min</span>}
+          </div>
+          {exos.length === 0 && (
+            <p className="rounded-[var(--radius-card)] border border-dashed border-line-strong p-[var(--inset-lg)] text-center type-body-sm text-fg-secondary">
+              {SANS_EXERCICES.includes(type)
+                ? "Pas d’exercice : la séance se fera au chrono. Tu peux aussi en ajouter depuis la bibliothèque."
+                : "Pas encore d’exercice. Ajoute-les depuis la bibliothèque."}
+            </p>
+          )}
+          <ol className="flex flex-col gap-[var(--stack-sm)]">
+            {exos.map((e, i) => {
+              const r = parId.get(e.exercice_id);
+              return (
+                <li
+                  key={`${e.exercice_id}-${i}`}
+                  className="flex flex-col gap-[var(--stack-sm)] rounded-[var(--radius-tile)] border border-line-subtle bg-surface-container-default p-[var(--inset-sm)]"
+                >
+                  <div className="flex items-center gap-[var(--inline-md)]">
+                    <span className="kv-exo-thumb !h-12 !w-12" style={r?.image ? { backgroundImage: `url(${r.image})` } : undefined} aria-hidden />
+                    <span className="min-w-0 flex-1">
+                      <span className="kv-exo-cap">
+                        {String(i + 1).padStart(2, "0")} · {r?.partie}
+                      </span>
+                      <span className="block truncate kv-exo-title">{r?.nom ?? e.exercice_id}</span>
                     </span>
-                    <span className="block truncate kv-exo-title">{r?.nom ?? e.exercice_id}</span>
-                  </span>
-                  <button type="button" onClick={() => deplacer(i, -1)} disabled={i === 0} className="kv-iconbtn" aria-label="Monter">
-                    <Icon name="arrow_upward" size={18} />
-                  </button>
-                  <button type="button" onClick={() => deplacer(i, 1)} disabled={i === exos.length - 1} className="kv-iconbtn" aria-label="Descendre">
-                    <Icon name="arrow_downward" size={18} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setExos((xs) => xs.filter((_, k) => k !== i))}
-                    className="kv-iconbtn"
-                    aria-label={`Retirer ${r?.nom ?? ""}`}
-                  >
-                    <Icon name="close" size={18} />
-                  </button>
-                </div>
-                <div className="grid grid-cols-2 gap-[var(--inline-sm)]">
-                  <Reglage
-                    label="Séries"
-                    valeur={String(e.series)}
-                    moins={() => maj(i, { series: Math.max(1, e.series - 1) })}
-                    plus={() => maj(i, { series: Math.min(10, e.series + 1) })}
-                  />
-                  <label className="flex flex-col items-center gap-[var(--stack-2xs)] rounded-[var(--radius-input)] bg-surface-container-sunken px-[var(--inset-xs)] py-[var(--inset-xs)]">
-                    <span className="kv-overline">Reps</span>
-                    <input
-                      value={e.reps}
-                      onChange={(ev) => maj(i, { reps: ev.target.value.slice(0, 12) })}
-                      className="w-full bg-transparent text-center type-title-sm outline-none"
-                      aria-label="Répétitions"
+                    <button type="button" onClick={() => deplacer(i, -1)} disabled={i === 0} className="kv-iconbtn" aria-label="Monter">
+                      <Icon name="arrow_upward" size={18} />
+                    </button>
+                    <button type="button" onClick={() => deplacer(i, 1)} disabled={i === exos.length - 1} className="kv-iconbtn" aria-label="Descendre">
+                      <Icon name="arrow_downward" size={18} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setExos((xs) => xs.filter((_, k) => k !== i))}
+                      className="kv-iconbtn"
+                      aria-label={`Retirer ${r?.nom ?? ""}`}
+                    >
+                      <Icon name="close" size={18} />
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-[var(--inline-sm)]">
+                    <Reglage
+                      label="Séries"
+                      valeur={String(e.series)}
+                      moins={() => maj(i, { series: Math.max(1, e.series - 1) })}
+                      plus={() => maj(i, { series: Math.min(10, e.series + 1) })}
                     />
-                  </label>
-                  <Reglage
-                    label="Repos"
-                    valeur={formatChrono(e.repos_s)}
-                    moins={() => maj(i, { repos_s: Math.max(0, e.repos_s - 15) })}
-                    plus={() => maj(i, { repos_s: Math.min(600, e.repos_s + 15) })}
-                  />
-                  <label className="flex flex-col items-center gap-[var(--stack-2xs)] rounded-[var(--radius-input)] bg-surface-container-sunken px-[var(--inset-xs)] py-[var(--inset-xs)]">
-                    <span className="kv-overline">Kg</span>
-                    <input
-                      type="number"
-                      inputMode="decimal"
-                      min={0}
-                      step={0.5}
-                      value={e.charge_kg ?? ""}
-                      placeholder="—"
-                      onChange={(ev) => maj(i, { charge_kg: ev.target.value === "" ? null : Number(ev.target.value) })}
-                      className="w-full bg-transparent text-center type-title-sm outline-none"
-                      aria-label="Charge en kg"
+                    <label className="flex flex-col items-center gap-[var(--stack-2xs)] rounded-[var(--radius-input)] bg-surface-container-sunken px-[var(--inset-xs)] py-[var(--inset-xs)]">
+                      <span className="kv-overline">Reps</span>
+                      <input
+                        value={e.reps}
+                        onChange={(ev) => maj(i, { reps: ev.target.value.slice(0, 12) })}
+                        className="w-full bg-transparent text-center type-title-sm outline-none"
+                        aria-label="Répétitions"
+                      />
+                    </label>
+                    <Reglage
+                      label="Repos"
+                      valeur={formatChrono(e.repos_s)}
+                      moins={() => maj(i, { repos_s: Math.max(0, e.repos_s - 15) })}
+                      plus={() => maj(i, { repos_s: Math.min(600, e.repos_s + 15) })}
                     />
-                  </label>
-                </div>
-              </li>
-            );
-          })}
-        </ol>
-        <button type="button" onClick={() => setCatalogue(true)} disabled={exos.length >= 20} className="kv-btn kv-btn-tertiary kv-btn-lg kv-btn-block">
-          <Icon name="add" size={20} />
-          <span className="kv-btn-label">Ajouter un exercice</span>
-        </button>
-      </section>
+                    <label className="flex flex-col items-center gap-[var(--stack-2xs)] rounded-[var(--radius-input)] bg-surface-container-sunken px-[var(--inset-xs)] py-[var(--inset-xs)]">
+                      <span className="kv-overline">Kg</span>
+                      <input
+                        type="number"
+                        inputMode="decimal"
+                        min={0}
+                        step={0.5}
+                        value={e.charge_kg ?? ""}
+                        placeholder="—"
+                        onChange={(ev) => maj(i, { charge_kg: ev.target.value === "" ? null : Number(ev.target.value) })}
+                        className="w-full bg-transparent text-center type-title-sm outline-none"
+                        aria-label="Charge en kg"
+                      />
+                    </label>
+                  </div>
+                </li>
+              );
+            })}
+          </ol>
+          <button type="button" onClick={() => setCatalogue(true)} disabled={exos.length >= 20} className="kv-btn kv-btn-tertiary kv-btn-lg kv-btn-block">
+            <Icon name="add" size={20} />
+            <span className="kv-btn-label">Ajouter un exercice</span>
+          </button>
+        </section>
+      )}
 
       {/* Bibliothèque */}
       <BottomSheet ouvert={catalogue} onFermer={() => setCatalogue(false)} titre="Ajouter un exercice" pleine module="sport">
@@ -465,7 +504,7 @@ export function EditeurSeance({ refs, dates, programmeActif, modele, joursPlanif
   );
 }
 
-function Reglage({ label, valeur, moins, plus }: { label: string; valeur: string; moins: () => void; plus: () => void }) {
+export function Reglage({ label, valeur, moins, plus }: { label: string; valeur: string; moins: () => void; plus: () => void }) {
   return (
     <div className="flex flex-col items-center gap-[var(--stack-2xs)] rounded-[var(--radius-input)] bg-surface-container-sunken px-[var(--inset-xs)] py-[var(--inset-xs)]">
       <span className="kv-overline">{label}</span>

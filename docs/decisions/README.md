@@ -30,3 +30,4 @@ Un agent qui veut faire autrement **lit l'ADR d'abord** et, s'il a une vraie rai
 | [0023](0023-pilulier.md)                           | Pilulier : compléments et posologie cochés chaque jour ; repères de dose à la saisie, pas de conseil (précise 0022) | acceptée |
 | [0024](0024-nutrition-recherche-portions-ajout-en-serie.md) | Nutrition : nouveau moteur Open Food Facts, portions et ml, ajout en série, une recherche pour quatre onglets | acceptée |
 | [0025](0025-activite-en-plus.md)                   | Sport : noter une activité faite en plus du programme (durée, calories, Mes séances)                | acceptée |
+| [0026](0026-circuits-au-minuteur.md)               | Sport : séances en circuit jouées au minuteur (étapes au temps ou aux reps, tours, repos, Tabata)  | acceptée |

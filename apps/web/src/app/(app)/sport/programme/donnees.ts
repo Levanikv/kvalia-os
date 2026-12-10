@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { chargerModeles, dureeModele, parametresSport, programmeActifDetail, type Database } from "@kvalia/core";
+import { chargerModeles, mesureModele, parametresSport, programmeActifDetail, type Database } from "@kvalia/core";
 
 /** Ce qu'il faut à l'éditeur de programme : mes séances, la semaine type en cours et le programme actif. */
 export async function donneesProgramme(db: SupabaseClient<Database>, userId: string) {
@@ -12,8 +12,7 @@ export async function donneesProgramme(db: SupabaseClient<Database>, userId: str
       id: m.id,
       nom: m.nom,
       type: m.type as string,
-      nb: m.exercices.length,
-      duree: dureeModele(m.exercices, params.effort_s_par_serie),
+      ...mesureModele(m, params.effort_s_par_serie),
     })),
   };
 }
